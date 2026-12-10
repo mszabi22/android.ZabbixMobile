@@ -129,10 +129,13 @@ A levelet a Zabbix szerver küldi egy globális szkripttel, amelyet az app a `sc
 cat <<'ZBXMAIL_EOF' | /usr/sbin/sendmail.postfix -t
 To: {MANUALINPUT}
 From: zabbix@pelda.hu
-Subject: [Zabbix] {EVENT.NAME}
+Subject: [Zabbix] Hiba: {EVENT.NAME}
 Content-Type: text/plain; charset=UTF-8
 
-Kérlek nézd meg ezt a problémát a Zabbixban.
+Szia!
+
+Kérlek nézd meg mi van vele, hiba leírása:
+
 
 Probléma: {EVENT.NAME}
 Hoszt: {HOST.NAME}
