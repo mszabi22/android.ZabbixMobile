@@ -1,0 +1,361 @@
+package hu.crnl.zbxmobile
+
+import android.Manifest
+import android.app.Application
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.*
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+fun serverColor(i: Int) = Color(PALETTE[i.coerceIn(0, PALETTE.size - 1)])
+
+fun sevColor(s: Int) = when (s) {
+    5 -> Color(0xFFE45959); 4 -> Color(0xFFE97659); 3 -> Color(0xFFFFA059)
+    2 -> Color(0xFFFFC859); 1 -> Color(0xFF7499FF); else -> Color(0xFF97AAB3)
+}
+
+class MainVm(app: Application) : AndroidViewModel(app) {
+    val store = ServerStore(app)
+    val prefs = Prefs(app)
+    var servers by mutableStateOf(store.all())
+    var problems by mutableStateOf(listOf<Problem>())
+    var loading by mutableStateOf(false)
+    var error by mutableStateOf<String?>(null)
+    var failTick by mutableIntStateOf(0)
+
+    var triggers by mutableStateOf(listOf<TriggerInfo>())
+    var tLoading by mutableStateOf(false)
+    var tError by mutableStateOf<String?>(null)
+    var tQuery by mutableStateOf("")
+    var tMinSev by mutableIntStateOf(0)
+    var tStatus by mutableIntStateOf(0)
+    var tServer by mutableStateOf<String?>(null)
+    var tGroup by mutableIntStateOf(0)
+
+    fun refresh() {
+        if (loading) return
+        viewModelScope.launch {
+            loading = true
+            val errs = mutableListOf<String>()
+            val res = withContext(Dispatchers.IO) {
+                servers.map { s -> async { runCatching { ZabbixApi.problems(s) }.also { r ->
+                    r.exceptionOrNull()?.let { errs.add("${s.name}: ${it.message}") } } } }
+                    .awaitAll().flatMap { it.getOrDefault(emptyList()) }
+            }
+            problems = res.sortedByDescending { it.clock }
+            error = errs.takeIf { it.isNotEmpty() }?.joinToString("\n")
+            loading = false
+        }
+    }
+
+    fun refreshTriggers() {
+        if (tLoading) return
+        viewModelScope.launch {
+            tLoading = true
+            val errs = mutableListOf<String>()
+            val res = withContext(Dispatchers.IO) {
+                servers.map { s -> async { runCatching { ZabbixApi.triggers(s) }.also { r ->
+                    r.exceptionOrNull()?.let { errs.add("${s.name}: ${it.message}") } } } }
+                    .awaitAll().flatMap { it.getOrDefault(emptyList()) }
+            }
+            triggers = res
+            tError = errs.takeIf { it.isNotEmpty() }?.joinToString("\n")
+            tLoading = false
+        }
+    }
+
+    suspend fun graphData(p: Problem, rangeSec: Long): List<Series> = withContext(Dispatchers.IO) {
+        val s = servers.first { it.id == p.serverId }
+        val items = ZabbixApi.items(s, p.triggerId)
+        val from = System.currentTimeMillis() / 1000 - rangeSec
+        coroutineScope {
+            items.map { it -> async { Series(it, downsample(ZabbixApi.series(s, it, from, rangeSec >= 86400))) } }.awaitAll()
+        }
+    }
+
+    fun addServer(name: String, url: String, user: String, pass: String, done: (String?) -> Unit) {
+        viewModelScope.launch {
+            val u = normalizeUrl(url)
+            val r = withContext(Dispatchers.IO) {
+                runCatching { ZabbixApi.test(Server("test", name, u, user, pass)) }
+            }
+            if (r.isSuccess) {
+                store.add(name, u, user, pass); servers = store.all(); done(null); refresh()
+                startSvc(getApplication())
+            } else done(r.exceptionOrNull()?.message ?: "Ismeretlen hiba")
+        }
+    }
+
+    fun removeServer(id: String) {
+        store.remove(id); servers = store.all()
+        if (tServer == id) tServer = null
+        refresh(); refreshTriggers()
+    }
+
+    fun cycleColor(id: String) {
+        val cur = servers.firstOrNull { it.id == id }?.color ?: return
+        val next = (cur + 1) % PALETTE.size
+        store.setColor(id, next); servers = store.all()
+        problems = problems.map { if (it.serverId == id) it.copy(color = next) else it }
+        triggers = triggers.map { if (it.serverId == id) it.copy(color = next) else it }
+    }
+
+    fun ack(p: Problem, msg: String) {
+        viewModelScope.launch {
+            val s = servers.firstOrNull { it.id == p.serverId } ?: return@launch
+            val r = withContext(Dispatchers.IO) { runCatching { ZabbixApi.acknowledge(s, p.eventId, msg) } }
+            if (r.isFailure) { error = r.exceptionOrNull()?.message; failTick++ } else {
+                problems = problems.filter { it.serverId != p.serverId || it.eventId != p.eventId }
+            }
+            loading = false
+            refresh()
+        }
+    }
+}
+
+fun startSvc(c: Context) {
+    if (Prefs(c).enabled) ContextCompat.startForegroundService(c, Intent(c, MonitorService::class.java))
+}
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        Notifier.ensureChannels(this)
+        setContent { MaterialTheme { App() } }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun App(vm: MainVm = viewModel()) {
+    val ctx = LocalContext.current
+    var tab by remember { mutableIntStateOf(0) }
+    val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { startSvc(ctx) }
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= 33) permLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) else startSvc(ctx)
+    }
+    Scaffold(
+        topBar = { TopAppBar(title = { Text("Zabbix Mobile") }) },
+        bottomBar = {
+            NavigationBar {
+                NavigationBarItem(tab == 0, { tab = 0 }, { Icon(Icons.Default.Warning, null) }, label = { Text("Problémák") })
+                NavigationBarItem(tab == 1, { tab = 1 }, { Icon(Icons.Default.List, null) }, label = { Text("Triggerek") })
+                NavigationBarItem(tab == 2, { tab = 2 }, { Icon(Icons.Default.Home, null) }, label = { Text("Szerverek") })
+                NavigationBarItem(tab == 3, { tab = 3 }, { Icon(Icons.Default.Settings, null) }, label = { Text("Beállítások") })
+            }
+        }
+    ) { pad ->
+        Box(Modifier.padding(pad).fillMaxSize()) {
+            when (tab) { 0 -> ProblemsScreen(vm); 1 -> TriggersScreen(vm); 2 -> ServersScreen(vm); else -> SettingsScreen(vm) }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ProblemsScreen(vm: MainVm) {
+    var target by remember { mutableStateOf<Problem?>(null) }
+    var detail by remember { mutableStateOf<Problem?>(null) }
+    var msg by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) { while (true) { vm.refresh(); delay(30000) } }
+    val fmt = remember { SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()) }
+    val list = vm.problems
+    Column {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Aktív problémák: ${list.size}", style = MaterialTheme.typography.titleSmall)
+            Spacer(Modifier.weight(1f))
+            IconButton({ vm.refresh() }) { Icon(Icons.Default.Refresh, "Frissítés") }
+        }
+        Text("Koppintás: grafikon · Balra húzás: nyugtázás megjegyzés nélkül", Modifier.padding(horizontal = 16.dp),
+            style = MaterialTheme.typography.bodySmall)
+        if (vm.servers.size > 1) {
+            Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                vm.servers.forEach { s ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(10.dp).clip(CircleShape).background(serverColor(s.color)))
+                        Spacer(Modifier.width(4.dp))
+                        Text(s.name, style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
+        }
+        if (vm.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+        vm.error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(8.dp)) }
+        if (vm.servers.isEmpty()) Text("Nincs szerver. Add hozzá a Szerverek fülön.", Modifier.padding(16.dp))
+        LazyColumn(contentPadding = PaddingValues(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(list, key = { it.serverId + it.eventId }) { p ->
+                key(vm.failTick) {
+                    val state = rememberSwipeToDismissBoxState(confirmValueChange = { v ->
+                        if (v == SwipeToDismissBoxValue.EndToStart) { vm.ack(p, ""); true } else false
+                    })
+                    SwipeToDismissBox(
+                        state = state,
+                        enableDismissFromStartToEnd = false,
+                        backgroundContent = {
+                            Box(Modifier.fillMaxSize().background(Color(0xFF43A047)).padding(horizontal = 20.dp),
+                                contentAlignment = Alignment.CenterEnd) {
+                                Icon(Icons.Default.Check, "Nyugtázás", tint = Color.White)
+                            }
+                        }
+                    ) {
+                        Card(onClick = { detail = p },
+                            colors = CardDefaults.cardColors(containerColor = sevColor(p.severity).copy(alpha = 0.25f).compositeOver(Color.White))) {
+                            Row(Modifier.height(IntrinsicSize.Min)) {
+                                Box(Modifier.width(8.dp).fillMaxHeight().background(serverColor(p.color)))
+                                Column(Modifier.padding(12.dp).fillMaxWidth()) {
+                                    Text(p.name, style = MaterialTheme.typography.titleSmall)
+                                    Text("${p.host} · ${p.serverName}", style = MaterialTheme.typography.bodySmall)
+                                    Text("${SEVERITIES[p.severity.coerceIn(0, 5)]} · ${fmt.format(Date(p.clock * 1000))}",
+                                        style = MaterialTheme.typography.bodySmall)
+                                    TextButton({ target = p; msg = "" }) { Text("Nyugtázás megjegyzéssel") }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    detail?.let { GraphDialog(vm, it) { detail = null } }
+    target?.let { p ->
+        AlertDialog(onDismissRequest = { target = null },
+            title = { Text("Nyugtázás") },
+            text = { OutlinedTextField(msg, { msg = it }, label = { Text("Megjegyzés (opcionális)") }) },
+            confirmButton = { TextButton({ vm.ack(p, msg); target = null }) { Text("OK") } },
+            dismissButton = { TextButton({ target = null }) { Text("Mégse") } })
+    }
+}
+
+@Composable
+fun ServersScreen(vm: MainVm) {
+    var show by remember { mutableStateOf(false) }
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(contentPadding = PaddingValues(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(vm.servers, key = { it.id }) { s ->
+                Card(Modifier.fillMaxWidth()) {
+                    Row(Modifier.height(IntrinsicSize.Min)) {
+                        Box(Modifier.width(8.dp).fillMaxHeight().background(serverColor(s.color)))
+                        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(s.name, style = MaterialTheme.typography.titleMedium)
+                                Text(s.url, style = MaterialTheme.typography.bodySmall)
+                                Text("Felhasználó: ${s.user}", style = MaterialTheme.typography.bodySmall)
+                                Text("Szín: koppints a körre a váltáshoz", style = MaterialTheme.typography.labelSmall)
+                            }
+                            Box(Modifier.size(32.dp).clip(CircleShape).background(serverColor(s.color))
+                                .clickable { vm.cycleColor(s.id) })
+                            IconButton({ vm.removeServer(s.id) }) { Icon(Icons.Default.Delete, "Törlés") }
+                        }
+                    }
+                }
+            }
+        }
+        FloatingActionButton({ show = true }, Modifier.align(Alignment.BottomEnd).padding(16.dp)) {
+            Icon(Icons.Default.Add, "Szerver hozzáadása")
+        }
+    }
+    if (show) {
+        var name by remember { mutableStateOf("") }
+        var url by remember { mutableStateOf("") }
+        var user by remember { mutableStateOf("") }
+        var pass by remember { mutableStateOf("") }
+        var err by remember { mutableStateOf<String?>(null) }
+        var busy by remember { mutableStateOf(false) }
+        AlertDialog(onDismissRequest = { if (!busy) show = false },
+            title = { Text("Zabbix szerver hozzáadása") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedTextField(name, { name = it }, label = { Text("Név") }, singleLine = true)
+                    OutlinedTextField(url, { url = it }, label = { Text("Hostnév / URL (pl. zabbix.crnl.hu)") }, singleLine = true)
+                    OutlinedTextField(user, { user = it }, label = { Text("Felhasználónév") }, singleLine = true)
+                    OutlinedTextField(pass, { pass = it }, label = { Text("Jelszó") }, singleLine = true,
+                        visualTransformation = PasswordVisualTransformation())
+                    if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    err?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !busy && url.isNotBlank() && user.isNotBlank() && pass.isNotBlank(), onClick = {
+                    busy = true; err = null
+                    vm.addServer(name.ifBlank { url }, url, user, pass) { e -> busy = false; if (e == null) show = false else err = e }
+                }) { Text("Csatlakozás és mentés") }
+            },
+            dismissButton = { TextButton({ show = false }, enabled = !busy) { Text("Mégse") } })
+    }
+}
+
+@Composable
+fun SettingsScreen(vm: MainVm) {
+    val ctx = LocalContext.current
+    val p = vm.prefs
+    var enabled by remember { mutableStateOf(p.enabled) }
+    var mode by remember { mutableIntStateOf(p.mode) }
+    var sh by remember { mutableFloatStateOf(p.startHour.toFloat()) }
+    var eh by remember { mutableFloatStateOf(p.endHour.toFloat()) }
+    var wd by remember { mutableStateOf(p.weekdaysOnly) }
+    var sev by remember { mutableFloatStateOf(p.minSeverity.toFloat()) }
+    var iv by remember { mutableFloatStateOf(p.intervalSec.toFloat()) }
+    Column(Modifier.padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Értesítések", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            Switch(enabled, {
+                enabled = it; p.enabled = it
+                if (it) startSvc(ctx) else ctx.stopService(Intent(ctx, MonitorService::class.java))
+            })
+        }
+        Text("Mikor kérek értesítést?", style = MaterialTheme.typography.titleSmall)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            RadioButton(mode == 0, { mode = 0; p.mode = 0 }); Text("0–24")
+            Spacer(Modifier.width(16.dp))
+            RadioButton(mode == 1, { mode = 1; p.mode = 1 }); Text("Csak munkaidőben")
+        }
+        if (mode == 1) {
+            Text("Kezdés: ${sh.toInt()}:00")
+            Slider(sh, { sh = it }, valueRange = 0f..23f, steps = 22, onValueChangeFinished = { p.startHour = sh.toInt() })
+            Text("Vége: ${eh.toInt()}:00")
+            Slider(eh, { eh = it }, valueRange = 0f..23f, steps = 22, onValueChangeFinished = { p.endHour = eh.toInt() })
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(wd, { wd = it; p.weekdaysOnly = it }); Text("Csak hétköznap")
+            }
+        }
+        Text("Minimum súlyosság: ${SEVERITIES[sev.toInt()]}", style = MaterialTheme.typography.titleSmall)
+        Slider(sev, { sev = it }, valueRange = 0f..5f, steps = 4, onValueChangeFinished = { p.minSeverity = sev.toInt() })
+        Text("Lekérdezési időköz: ${iv.toInt()} mp", style = MaterialTheme.typography.titleSmall)
+        Slider(iv, { iv = (Math.round(it / 15f) * 15f).coerceAtLeast(15f) }, valueRange = 15f..600f,
+            onValueChangeFinished = { p.intervalSec = iv.toInt() })
+        Text("A munkaidőn kívül keletkezett, nyugtázatlan problémákról a munkaidő kezdetekor kapsz értesítést.",
+            style = MaterialTheme.typography.bodySmall)
+    }
+}

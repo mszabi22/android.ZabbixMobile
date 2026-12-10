@@ -1,0 +1,178 @@
+package hu.crnl.zbxmobile
+
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+
+class ZbxException(msg: String, val auth: Boolean = false) : Exception(msg)
+
+object ZabbixApi {
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
+
+    private class Sess(val token: String, val bearer: Boolean)
+    private val sessions = ConcurrentHashMap<String, Sess>()
+
+    private fun rpc(base: String, method: String, params: Any, s: Sess?): Any {
+        val body = JSONObject().put("jsonrpc", "2.0").put("method", method).put("params", params).put("id", 1)
+        if (s != null && !s.bearer) body.put("auth", s.token)
+        val rb = Request.Builder().url(base.trimEnd('/') + "/api_jsonrpc.php")
+            .post(body.toString().toRequestBody("application/json-rpc".toMediaType()))
+        if (s != null && s.bearer) rb.header("Authorization", "Bearer ${s.token}")
+        client.newCall(rb.build()).execute().use { r ->
+            val txt = r.body?.string().orEmpty()
+            if (!r.isSuccessful) throw ZbxException("HTTP ${r.code}")
+            val j = try { JSONObject(txt) } catch (e: Exception) { throw ZbxException("Érvénytelen válasz (nem Zabbix API?)") }
+            if (j.has("error")) {
+                val e = j.getJSONObject("error")
+                val m = e.optString("message") + " " + e.optString("data")
+                val auth = m.contains("Session terminated", true) || m.contains("Not authori", true) ||
+                    m.contains("re-login", true) || m.contains("Not logged in", true)
+                throw ZbxException(m.trim(), auth)
+            }
+            return j.get("result")
+        }
+    }
+
+    private fun login(server: Server): Sess {
+        val ver = rpc(server.url, "apiinfo.version", JSONArray(), null) as String
+        val p = ver.split('.')
+        val maj = p[0].toIntOrNull() ?: 6
+        val min = p.getOrElse(1) { "0" }.filter { it.isDigit() }.toIntOrNull() ?: 0
+        val bearer = maj > 6 || (maj == 6 && min >= 4)
+        val userKey = if (maj > 5 || (maj == 5 && min >= 4)) "username" else "user"
+        val tok = rpc(server.url, "user.login",
+            JSONObject().put(userKey, server.user).put("password", server.password), null) as String
+        return Sess(tok, bearer).also { sessions[server.id] = it }
+    }
+
+    private fun <T> withSession(server: Server, block: (Sess) -> T): T {
+        val s = sessions[server.id] ?: login(server)
+        return try { block(s) } catch (e: ZbxException) {
+            if (!e.auth) throw e
+            sessions.remove(server.id)
+            block(login(server))
+        }
+    }
+
+    fun test(server: Server): String {
+        login(server)
+        return rpc(server.url, "apiinfo.version", JSONArray(), null) as String
+    }
+
+    /** Aktív, nyugtázatlan, nem elnyomott problémák engedélyezett triggerrel és hoszttal. */
+    fun problems(server: Server): List<Problem> = withSession(server) { s ->
+        val arr = rpc(server.url, "problem.get", JSONObject()
+            .put("output", "extend").put("acknowledged", false)
+            .put("sortfield", JSONArray().put("eventid"))
+            .put("sortorder", "DESC").put("limit", 200), s) as JSONArray
+        val rows = (0 until arr.length()).map { arr.getJSONObject(it) }
+            .filter { it.optString("acknowledged", "0") != "1" && it.optString("suppressed", "0") != "1" }
+
+        fun isTrig(r: JSONObject) = r.optString("source", "0") == "0" && r.optString("object", "0") == "0"
+        val trigIds = JSONArray()
+        rows.filter { isTrig(it) }.map { it.getString("objectid") }.distinct().forEach { trigIds.put(it) }
+        var monitored: Set<String>? = null
+        if (trigIds.length() > 0) {
+            monitored = try {
+                val tr = rpc(server.url, "trigger.get", JSONObject().put("triggerids", trigIds)
+                    .put("monitored", true).put("output", JSONArray().put("triggerid")), s) as JSONArray
+                (0 until tr.length()).map { tr.getJSONObject(it).getString("triggerid") }.toSet()
+            } catch (e: ZbxException) { if (e.auth) throw e else null }
+        }
+
+        val ids = JSONArray()
+        rows.forEach { ids.put(it.getString("eventid")) }
+        val hosts = HashMap<String, String>()
+        val disabled = HashSet<String>()
+        if (ids.length() > 0) {
+            val ev = rpc(server.url, "event.get", JSONObject().put("eventids", ids)
+                .put("output", JSONArray().put("eventid"))
+                .put("selectHosts", JSONArray().put("name").put("status")), s) as JSONArray
+            for (i in 0 until ev.length()) {
+                val o = ev.getJSONObject(i)
+                val id = o.getString("eventid")
+                val h = o.optJSONArray("hosts")
+                if (h != null && h.length() > 0) {
+                    hosts[id] = h.getJSONObject(0).optString("name")
+                    if ((0 until h.length()).all { h.getJSONObject(it).optString("status", "0") == "1" }) disabled.add(id)
+                }
+            }
+        }
+        rows.filter { r ->
+            val trigOk = monitored == null || !isTrig(r) || r.getString("objectid") in monitored
+            trigOk && r.getString("eventid") !in disabled
+        }.map {
+            val id = it.getString("eventid")
+            Problem(server.id, server.name, id, it.optString("name"), it.optString("severity", "0").toInt(),
+                it.optString("clock", "0").toLong(), false, hosts[id].orEmpty(), server.color,
+                if (isTrig(it)) it.getString("objectid") else "")
+        }
+    }
+
+    /** Az összes engedélyezett trigger (hoszt, állapot, utolsó értékek) – a Triggerek fülhöz. */
+    fun triggers(server: Server): List<TriggerInfo> = withSession(server) { s ->
+        val arr = rpc(server.url, "trigger.get", JSONObject()
+            .put("output", JSONArray().put("triggerid").put("description").put("priority").put("value").put("lastchange"))
+            .put("monitored", true).put("expandDescription", true)
+            .put("selectHosts", JSONArray().put("name"))
+            .put("selectItems", JSONArray().put("itemid").put("name").put("units").put("value_type").put("lastvalue"))
+            .put("sortfield", JSONArray().put("priority")).put("sortorder", "DESC").put("limit", 1000), s) as JSONArray
+        (0 until arr.length()).map { arr.getJSONObject(it) }.map { o ->
+            val h = o.optJSONArray("hosts")
+            val its = o.optJSONArray("items") ?: JSONArray()
+            TriggerInfo(server.id, server.name, server.color, o.getString("triggerid"),
+                o.optString("description"),
+                if (h != null && h.length() > 0) h.getJSONObject(0).optString("name") else "?",
+                o.optString("priority", "0").toInt(), o.optString("value", "0").toInt(),
+                o.optString("lastchange", "0").toLong(),
+                (0 until its.length()).map { its.getJSONObject(it) }.map {
+                    ItemVal(it.optString("name"), it.optString("units"), it.optString("value_type", "0").toInt(),
+                        it.optString("lastvalue"))
+                })
+        }
+    }
+
+    /** A trigger numerikus (float/uint) adatelemei – ezekből készül a grafikon. */
+    fun items(server: Server, triggerId: String): List<Item> = withSession(server) { s ->
+        if (triggerId.isBlank()) return@withSession emptyList<Item>()
+        val tr = rpc(server.url, "trigger.get", JSONObject().put("triggerids", JSONArray().put(triggerId))
+            .put("output", JSONArray().put("triggerid"))
+            .put("selectItems", JSONArray().put("itemid").put("name").put("units").put("value_type")), s) as JSONArray
+        if (tr.length() == 0) return@withSession emptyList<Item>()
+        val its = tr.getJSONObject(0).optJSONArray("items") ?: JSONArray()
+        (0 until its.length()).map { its.getJSONObject(it) }
+            .map { Item(it.getString("itemid"), it.optString("name"), it.optString("units"), it.optString("value_type", "0").toInt()) }
+            .filter { it.valueType == 0 || it.valueType == 3 }.take(4)
+    }
+
+    fun series(server: Server, item: Item, from: Long, trend: Boolean): List<Pt> = withSession(server) { s ->
+        val p = JSONObject().put("itemids", JSONArray().put(item.id)).put("time_from", from)
+        if (trend) {
+            val a = rpc(server.url, "trend.get", p.put("output", JSONArray().put("clock").put("value_avg")), s) as JSONArray
+            (0 until a.length()).map { a.getJSONObject(it) }
+                .mapNotNull { o -> o.optString("value_avg").toDoubleOrNull()?.let { Pt(o.getString("clock").toLong(), it) } }
+                .sortedBy { it.t }
+        } else {
+            val a = rpc(server.url, "history.get", p.put("history", item.valueType)
+                .put("output", JSONArray().put("clock").put("value"))
+                .put("sortfield", "clock").put("sortorder", "DESC").put("limit", 5000), s) as JSONArray
+            (0 until a.length()).map { a.getJSONObject(it) }
+                .mapNotNull { o -> o.optString("value").toDoubleOrNull()?.let { Pt(o.getString("clock").toLong(), it) } }
+                .sortedBy { it.t }
+        }
+    }
+
+    fun acknowledge(server: Server, eventId: String, message: String) = withSession(server) { s ->
+        val p = JSONObject().put("eventids", JSONArray().put(eventId))
+            .put("action", if (message.isBlank()) 2 else 6)
+        if (message.isNotBlank()) p.put("message", message)
+        rpc(server.url, "event.acknowledge", p, s)
+        Unit
+    }
+}
