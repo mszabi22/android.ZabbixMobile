@@ -205,7 +205,6 @@ object ZabbixApi {
         }
     }
 
-    /** Az első engedélyezett E-mail típusú médiatípus SMTP beállításai (a jelszó az API-ból nem olvasható). */
     fun smtpConfig(server: Server): SmtpCfg = withSession(server) { s ->
         val a = rpc(server.url, "mediatype.get", JSONObject()
             .put("output", JSONArray().put("mediatypeid").put("name").put("type").put("status")
@@ -222,7 +221,6 @@ object ZabbixApi {
             o.optString("smtp_verify_peer", "0") == "1")
     }
 
-    /** E-mail küldése Zabbix globális szkripttel (Zabbix 7.0+, {MANUALINPUT} = címzett). */
     fun sendMail(server: Server, eventId: String, scriptName: String, address: String): String {
         require(EMAIL_RE.matches(address)) { "Érvénytelen e-mail cím" }
         return withSession(server) { s ->

@@ -24,7 +24,7 @@ Kotlin + Jetpack Compose (Material 3), `minSdk 26` (Android 8.0), `targetSdk 35`
 
 - **Több szerver** egyszerre. A szervert kézzel kell felvenni (hostnév vagy URL, felhasználónév, jelszó); az app felvétel előtt bejelentkezési tesztet futtat, és csak sikeres teszt után menti el.
 - **Titkosított hitelesítő adatok.** A jelszavak AES-256-tal, Android Keystore-ban tárolt kulccsal titkosítva kerülnek az eszközre, így csak a szerver hozzáadásakor kell megadni őket.
-- **Értesítések** új problémákról, háttérben futó szolgáltatással. Beállítható a minimum súlyosság, a lekérdezési időköz (15–600 mp), és hogy az értesítés **0–24** vagy **csak munkaidőben** (kezdő/záró óra, opcionálisan csak hétköznap) érkezzen.
+- **Értesítések** új problémákról, háttérben futó szolgáltatással. Beállítható a minimum súlyosság, a lekérdezési időköz (15–600 mp), és hogy az értesítés **0–24** vagy **csak munkaidőben** (kezdő és záró időpont percre pontosan, pl. 7:30–16:00, opcionálisan csak hétköznap) érkezzen.
 - **Nyugtázás** az appból és közvetlenül az értesítésből is, megjegyzéssel vagy anélkül.
 - **Problémák lista** az összes szerverről, súlyosság szerint színezve; a kártyák bal szélén **szerverenként eltérő színű csík** jelzi a forrást.
 - **Grafikonok**: egy problémára vagy triggerre koppintva vonaldiagramok jelennek meg a trigger adatelemeiről (1 óra, 6 óra, 24 óra, 7 nap, 30 nap), a probléma kezdetének jelölésével.
@@ -39,7 +39,7 @@ Kotlin + Jetpack Compose (Material 3), `minSdk 26` (Android 8.0), `targetSdk 35`
 | **Problémák** | Aktív, nyugtázatlan problémák. Koppintás: grafikon. Balra húzás: nyugtázás megjegyzés nélkül. Jobbra húzás: e-mail küldése. A kártyán külön gomb a megjegyzéses nyugtázáshoz. |
 | **Triggerek** | Az összes engedélyezett trigger, keresés, szűrők és csoportosítás. Koppintás: grafikon. |
 | **Szerverek** | Szerverek hozzáadása és törlése. A színes körre koppintva a szerver színe váltható. |
-| **Beállítások** | Értesítések be/ki, 0–24 vagy munkaidő, minimum súlyosság, lekérdezési időköz, az e-mail küldés módja. |
+| **Beállítások** | Értesítések be/ki, 0–24 vagy munkaidő (óra:perc pontossággal), minimum súlyosság, lekérdezési időköz, az e-mail küldés módja. |
 
 ## Követelmények
 
@@ -129,12 +129,10 @@ A levelet a Zabbix szerver küldi egy globális szkripttel, amelyet az app a `sc
 cat <<'ZBXMAIL_EOF' | /usr/sbin/sendmail.postfix -t
 To: {MANUALINPUT}
 From: zabbix@pelda.hu
-Subject: [Zabbix] Hiba: {EVENT.NAME}
+Subject: [Zabbix] {EVENT.NAME}
 Content-Type: text/plain; charset=UTF-8
 
-Szia!
-
-Kérlek nézd meg mi van vele, hiba leírása:
+Kérlek nézd meg ezt a problémát a Zabbixban.
 
 Probléma: {EVENT.NAME}
 Hoszt: {HOST.NAME}
@@ -151,13 +149,10 @@ curl -sS --url 'smtp://smtp.pelda.hu:587' --ssl-reqd \
   --user 'smtpfelhasznalo:jelszo' -T - <<'ZBXMAIL_EOF'
 From: zabbix@pelda.hu
 To: {MANUALINPUT}
-Subject: [Zabbix] Hiba: {EVENT.NAME}
+Subject: [Zabbix] {EVENT.NAME}
 Content-Type: text/plain; charset=UTF-8
 
-Szia!
-
-Kérlek nézd meg mi van vele, hiba leírása:
-
+Kérlek nézd meg ezt a problémát a Zabbixban.
 Probléma: {EVENT.NAME}
 Hoszt: {HOST.NAME}
 ZBXMAIL_EOF
@@ -237,4 +232,4 @@ A lista és az értesítések ugyanazt a szűrést használják, szerverenként 
 
 ## Licenc
 
-A projekt a **GNU General Public License v3.0 (GPL-3.0)** licenc feltételei szerint használható, módosítható és terjeszthető.
+MIT, lásd a [LICENSE](LICENSE) fájlt. Publikálás előtt írd be a saját neved a licencfájlba.

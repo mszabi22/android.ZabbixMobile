@@ -377,14 +377,16 @@ fun ServersScreen(vm: MainVm) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(vm: MainVm) {
     val ctx = LocalContext.current
     val p = vm.prefs
     var enabled by remember { mutableStateOf(p.enabled) }
     var mode by remember { mutableIntStateOf(p.mode) }
-    var sh by remember { mutableFloatStateOf(p.startHour.toFloat()) }
-    var eh by remember { mutableFloatStateOf(p.endHour.toFloat()) }
+    var sm by remember { mutableIntStateOf(p.startMin) }
+    var em by remember { mutableIntStateOf(p.endMin) }
+    var picker by remember { mutableIntStateOf(-1) }
     var wd by remember { mutableStateOf(p.weekdaysOnly) }
     var sev by remember { mutableFloatStateOf(p.minSeverity.toFloat()) }
     var iv by remember { mutableFloatStateOf(p.intervalSec.toFloat()) }
@@ -405,10 +407,12 @@ fun SettingsScreen(vm: MainVm) {
             RadioButton(mode == 1, { mode = 1; p.mode = 1 }); Text("Csak munkaidőben")
         }
         if (mode == 1) {
-            Text("Kezdés: ${sh.toInt()}:00")
-            Slider(sh, { sh = it }, valueRange = 0f..23f, steps = 22, onValueChangeFinished = { p.startHour = sh.toInt() })
-            Text("Vége: ${eh.toInt()}:00")
-            Slider(eh, { eh = it }, valueRange = 0f..23f, steps = 22, onValueChangeFinished = { p.endHour = eh.toInt() })
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedButton({ picker = 0 }) { Text("Kezdés: ${fmtMin(sm)}") }
+                OutlinedButton({ picker = 1 }) { Text("Vége: ${fmtMin(em)}") }
+            }
+            if (picker == 0) TimeDialog("Munkaidő kezdete", sm, { sm = it; p.startMin = it; picker = -1 }, { picker = -1 })
+            if (picker == 1) TimeDialog("Munkaidő vége", em, { em = it; p.endMin = it; picker = -1 }, { picker = -1 })
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(wd, { wd = it; p.weekdaysOnly = it }); Text("Csak hétköznap")
             }
@@ -439,4 +443,17 @@ fun SettingsScreen(vm: MainVm) {
                 style = MaterialTheme.typography.bodySmall)
         }
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TimeDialog(title: String, initMin: Int, onOk: (Int) -> Unit, onCancel: () -> Unit) {
+    val st = rememberTimePickerState(initialHour = initMin / 60, initialMinute = initMin % 60, is24Hour = true)
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = { Text(title) },
+        text = { TimePicker(state = st) },
+        confirmButton = { TextButton({ onOk(st.hour * 60 + st.minute) }) { Text("OK") } },
+        dismissButton = { TextButton(onCancel) { Text("Mégse") } }
+    )
 }

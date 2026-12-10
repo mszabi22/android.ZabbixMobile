@@ -24,7 +24,6 @@ import javax.mail.internet.InternetAddress
 import javax.mail.internet.MimeMessage
 
 object Mailer {
-    /** Levél küldése a Zabbix E-mail médiatípusának SMTP beállításaival (blokkoló – IO szálról hívd). */
     fun send(cfg: SmtpCfg, pass: String, to: String, subject: String, body: String) {
         require(EMAIL_RE.matches(to)) { "Érvénytelen e-mail cím" }
         val props = Properties().apply {

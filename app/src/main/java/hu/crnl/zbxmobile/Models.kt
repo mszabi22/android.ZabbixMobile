@@ -46,6 +46,8 @@ data class TriggerInfo(
 val SEVERITIES = listOf("Nincs besorolás", "Információ", "Figyelmeztetés", "Átlagos", "Magas", "Katasztrófa")
 val EMAIL_RE = Regex("^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$")
 
+fun fmtMin(m: Int) = String.format(Locale.US, "%02d:%02d", (m / 60) % 24, m % 60)
+
 fun normalizeUrl(raw: String): String {
     var u = raw.trim().trimEnd('/')
     if (!u.startsWith("http://") && !u.startsWith("https://")) u = "https://$u"
@@ -117,8 +119,9 @@ class Prefs(ctx: Context) {
     private val sp = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE)
     var enabled: Boolean get() = sp.getBoolean("enabled", true); set(v) = sp.edit().putBoolean("enabled", v).apply()
     var mode: Int get() = sp.getInt("mode", 0); set(v) = sp.edit().putInt("mode", v).apply()
-    var startHour: Int get() = sp.getInt("start", 7); set(v) = sp.edit().putInt("start", v).apply()
-    var endHour: Int get() = sp.getInt("end", 17); set(v) = sp.edit().putInt("end", v).apply()
+    /** Munkaidő kezdete/vége az éjfél óta eltelt percekben (pl. 7:30 = 450). */
+    var startMin: Int get() = sp.getInt("startm", sp.getInt("start", 7) * 60); set(v) = sp.edit().putInt("startm", v).apply()
+    var endMin: Int get() = sp.getInt("endm", sp.getInt("end", 17) * 60); set(v) = sp.edit().putInt("endm", v).apply()
     var weekdaysOnly: Boolean get() = sp.getBoolean("weekdays", true); set(v) = sp.edit().putBoolean("weekdays", v).apply()
     var minSeverity: Int get() = sp.getInt("minsev", 2); set(v) = sp.edit().putInt("minsev", v).apply()
     var intervalSec: Int get() = sp.getInt("interval", 60); set(v) = sp.edit().putInt("interval", v).apply()
@@ -132,7 +135,11 @@ class Prefs(ctx: Context) {
         val c = Calendar.getInstance()
         val dow = c.get(Calendar.DAY_OF_WEEK)
         if (weekdaysOnly && (dow == Calendar.SATURDAY || dow == Calendar.SUNDAY)) return false
-        val h = c.get(Calendar.HOUR_OF_DAY)
-        return if (startHour <= endHour) h in startHour until endHour else (h >= startHour || h < endHour)
+        val m = c.get(Calendar.HOUR_OF_DAY) * 60 + c.get(Calendar.MINUTE)
+        return when {
+            startMin == endMin -> true
+            startMin < endMin -> m in startMin until endMin
+            else -> m >= startMin || m < endMin
+        }
     }
 }
