@@ -38,6 +38,7 @@ import kotlinx.coroutines.*
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import javax.mail.AuthenticationFailedException
 
 fun serverColor(i: Int) = Color(PALETTE[i.coerceIn(0, PALETTE.size - 1)])
 
@@ -63,6 +64,14 @@ class MainVm(app: Application) : AndroidViewModel(app) {
     var tStatus by mutableIntStateOf(0)
     var tServer by mutableStateOf<String?>(null)
     var tGroup by mutableIntStateOf(0)
+
+    var mailTarget by mutableStateOf<Problem?>(null)
+    var mailUsers by mutableStateOf(listOf<MailUser>())
+    var mailBusy by mutableStateOf(false)
+    var mailStatus by mutableStateOf<String?>(null)
+    var mailOk by mutableStateOf(false)
+    var mailNeedPass by mutableStateOf(false)
+    var mailSmtpUser by mutableStateOf("")
 
     fun refresh() {
         if (loading) return
@@ -102,6 +111,50 @@ class MainVm(app: Application) : AndroidViewModel(app) {
         val from = System.currentTimeMillis() / 1000 - rangeSec
         coroutineScope {
             items.map { it -> async { Series(it, downsample(ZabbixApi.series(s, it, from, rangeSec >= 86400))) } }.awaitAll()
+        }
+    }
+
+    fun openMail(p: Problem) {
+        mailTarget = p; mailUsers = emptyList(); mailStatus = null; mailOk = false; mailNeedPass = false
+        val s = servers.firstOrNull { it.id == p.serverId } ?: return
+        viewModelScope.launch {
+            mailBusy = true
+            val r = withContext(Dispatchers.IO) { runCatching { ZabbixApi.mailUsers(s) } }
+            mailUsers = r.getOrDefault(emptyList())
+            mailStatus = r.exceptionOrNull()?.message
+            mailBusy = false
+        }
+    }
+
+    fun sendMail(p: Problem, u: MailUser, addr: String, newSmtpPass: String? = null) {
+        val s = servers.firstOrNull { it.id == p.serverId } ?: return
+        viewModelScope.launch {
+            mailBusy = true; mailStatus = null; mailOk = false
+            val r = withContext(Dispatchers.IO) {
+                runCatching {
+                    if (prefs.mailMode == 1) {
+                        ZabbixApi.sendMail(s, p.eventId, prefs.mailScript, addr)
+                    } else {
+                        val cfg = ZabbixApi.smtpConfig(s)
+                        val pass = newSmtpPass ?: s.smtpPass
+                        if (cfg.auth && pass.isBlank()) throw NeedSmtpPass(cfg.user)
+                        Mailer.send(cfg, pass, addr, mailSubject(p), mailBody(p, s))
+                        if (cfg.auth && newSmtpPass != null) store.setSmtpPass(s.id, newSmtpPass)
+                    }
+                    runCatching { ZabbixApi.addMessage(s, p.eventId, "E-mail értesítés elküldve: ${u.label} <$addr>") }
+                }
+            }
+            servers = store.all()
+            val e = r.exceptionOrNull()
+            when {
+                e == null -> { mailOk = true; mailNeedPass = false; mailStatus = "Elküldve: ${u.label} <$addr>" }
+                e is NeedSmtpPass -> { mailNeedPass = true; mailSmtpUser = e.user
+                    mailStatus = "Add meg az SMTP jelszót, majd koppints újra a Küldés gombra." }
+                e is AuthenticationFailedException -> { mailNeedPass = true
+                    mailStatus = "SMTP hitelesítés sikertelen – add meg újra a jelszót." }
+                else -> mailStatus = e.message ?: "Ismeretlen hiba"
+            }
+            mailBusy = false
         }
     }
 
@@ -198,8 +251,8 @@ fun ProblemsScreen(vm: MainVm) {
             Spacer(Modifier.weight(1f))
             IconButton({ vm.refresh() }) { Icon(Icons.Default.Refresh, "Frissítés") }
         }
-        Text("Koppintás: grafikon · Balra húzás: nyugtázás megjegyzés nélkül", Modifier.padding(horizontal = 16.dp),
-            style = MaterialTheme.typography.bodySmall)
+        Text("Koppintás: grafikon · Balra húzás: nyugtázás · Jobbra húzás: e-mail küldése",
+            Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
         if (vm.servers.size > 1) {
             Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 vm.servers.forEach { s ->
@@ -218,15 +271,22 @@ fun ProblemsScreen(vm: MainVm) {
             items(list, key = { it.serverId + it.eventId }) { p ->
                 key(vm.failTick) {
                     val state = rememberSwipeToDismissBoxState(confirmValueChange = { v ->
-                        if (v == SwipeToDismissBoxValue.EndToStart) { vm.ack(p, ""); true } else false
+                        when (v) {
+                            SwipeToDismissBoxValue.EndToStart -> { vm.ack(p, ""); true }
+                            SwipeToDismissBoxValue.StartToEnd -> { vm.openMail(p); false }
+                            else -> false
+                        }
                     })
                     SwipeToDismissBox(
                         state = state,
-                        enableDismissFromStartToEnd = false,
                         backgroundContent = {
-                            Box(Modifier.fillMaxSize().background(Color(0xFF43A047)).padding(horizontal = 20.dp),
-                                contentAlignment = Alignment.CenterEnd) {
-                                Icon(Icons.Default.Check, "Nyugtázás", tint = Color.White)
+                            val right = state.dismissDirection == SwipeToDismissBoxValue.StartToEnd
+                            Box(Modifier.fillMaxSize()
+                                .background(if (right) Color(0xFF1E88E5) else Color(0xFF43A047))
+                                .padding(horizontal = 20.dp),
+                                contentAlignment = if (right) Alignment.CenterStart else Alignment.CenterEnd) {
+                                Icon(if (right) Icons.Default.Email else Icons.Default.Check,
+                                    if (right) "E-mail küldése" else "Nyugtázás", tint = Color.White)
                             }
                         }
                     ) {
@@ -249,6 +309,7 @@ fun ProblemsScreen(vm: MainVm) {
         }
     }
     detail?.let { GraphDialog(vm, it) { detail = null } }
+    vm.mailTarget?.let { MailDialog(vm, it) }
     target?.let { p ->
         AlertDialog(onDismissRequest = { target = null },
             title = { Text("Nyugtázás") },
@@ -327,6 +388,8 @@ fun SettingsScreen(vm: MainVm) {
     var wd by remember { mutableStateOf(p.weekdaysOnly) }
     var sev by remember { mutableFloatStateOf(p.minSeverity.toFloat()) }
     var iv by remember { mutableFloatStateOf(p.intervalSec.toFloat()) }
+    var script by remember { mutableStateOf(p.mailScript) }
+    var mmode by remember { mutableIntStateOf(p.mailMode) }
     Column(Modifier.padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Értesítések", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
@@ -357,5 +420,23 @@ fun SettingsScreen(vm: MainVm) {
             onValueChangeFinished = { p.intervalSec = iv.toInt() })
         Text("A munkaidőn kívül keletkezett, nyugtázatlan problémákról a munkaidő kezdetekor kapsz értesítést.",
             style = MaterialTheme.typography.bodySmall)
+        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+        Text("E-mail küldés módja", style = MaterialTheme.typography.titleSmall)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            RadioButton(mmode == 0, { mmode = 0; p.mailMode = 0 })
+            Text("SMTP az appból (a Zabbix E-mail médiatípus beállításaival)")
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            RadioButton(mmode == 1, { mmode = 1; p.mailMode = 1 })
+            Text("Zabbix globális szkript (7.0+)")
+        }
+        if (mmode == 1) {
+            OutlinedTextField(script, { script = it; p.mailScript = it.trim() }, singleLine = true,
+                modifier = Modifier.fillMaxWidth(), label = { Text("Globális szkript neve a Zabbixban") })
+            Text("A szkriptet szerverenként létre kell hozni (lásd README.md).", style = MaterialTheme.typography.bodySmall)
+        } else {
+            Text("Az SMTP szervert, portot, titkosítást és feladót a Zabbix adja; a jelszót az első küldéskor egyszer kell megadni.",
+                style = MaterialTheme.typography.bodySmall)
+        }
     }
 }

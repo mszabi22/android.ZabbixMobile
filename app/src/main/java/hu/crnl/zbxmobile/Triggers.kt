@@ -22,7 +22,6 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** Hosztonként állandó, jól megkülönböztethető szín. */
 fun hostColor(host: String): Color =
     Color.hsv((Math.abs(host.hashCode()) % 360).toFloat(), 0.65f, 0.80f)
 

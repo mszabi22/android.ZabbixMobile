@@ -14,7 +14,7 @@ val PALETTE = longArrayOf(0xFF43A047, 0xFF1E88E5, 0xFFFB8C00, 0xFF8E24AA, 0xFF00
 
 data class Server(
     val id: String, val name: String, val url: String, val user: String, val password: String,
-    val color: Int = 0
+    val color: Int = 0, val smtpPass: String = ""
 )
 
 data class Problem(
@@ -27,6 +27,15 @@ data class Item(val id: String, val name: String, val units: String, val valueTy
 data class ItemVal(val name: String, val units: String, val valueType: Int, val last: String)
 data class Pt(val t: Long, val v: Double)
 data class Series(val item: Item, val pts: List<Pt>)
+data class MailUser(val userId: String, val label: String, val addresses: List<String>)
+
+/** Az E-mail médiatípus SMTP beállításai (mediatype.get). security: 0 nincs, 1 STARTTLS, 2 SSL/TLS. */
+data class SmtpCfg(
+    val host: String, val port: Int, val security: Int, val from: String, val helo: String,
+    val auth: Boolean, val user: String, val verifyPeer: Boolean
+)
+
+class NeedSmtpPass(val user: String) : Exception("SMTP jelszó szükséges")
 
 data class TriggerInfo(
     val serverId: String, val serverName: String, val color: Int, val triggerId: String,
@@ -35,6 +44,7 @@ data class TriggerInfo(
 )
 
 val SEVERITIES = listOf("Nincs besorolás", "Információ", "Figyelmeztetés", "Átlagos", "Magas", "Katasztrófa")
+val EMAIL_RE = Regex("^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$")
 
 fun normalizeUrl(raw: String): String {
     var u = raw.trim().trimEnd('/')
@@ -77,7 +87,7 @@ class ServerStore(ctx: Context) {
         return (0 until arr.length()).map {
             val o = arr.getJSONObject(it)
             Server(o.getString("id"), o.getString("name"), o.getString("url"), o.getString("user"),
-                o.getString("password"), o.optInt("color", it % PALETTE.size))
+                o.getString("password"), o.optInt("color", it % PALETTE.size), o.optString("smtpPass", ""))
         }
     }
 
@@ -85,7 +95,8 @@ class ServerStore(ctx: Context) {
         val arr = JSONArray()
         list.forEach {
             arr.put(JSONObject().put("id", it.id).put("name", it.name).put("url", it.url)
-                .put("user", it.user).put("password", it.password).put("color", it.color))
+                .put("user", it.user).put("password", it.password).put("color", it.color)
+                .put("smtpPass", it.smtpPass))
         }
         sp.edit().putString("servers", arr.toString()).apply()
     }
@@ -97,6 +108,7 @@ class ServerStore(ctx: Context) {
     }
 
     fun setColor(id: String, color: Int) = save(all().map { if (it.id == id) it.copy(color = color) else it })
+    fun setSmtpPass(id: String, pass: String) = save(all().map { if (it.id == id) it.copy(smtpPass = pass) else it })
     fun remove(id: String) = save(all().filter { it.id != id })
     fun find(id: String) = all().firstOrNull { it.id == id }
 }
@@ -110,6 +122,10 @@ class Prefs(ctx: Context) {
     var weekdaysOnly: Boolean get() = sp.getBoolean("weekdays", true); set(v) = sp.edit().putBoolean("weekdays", v).apply()
     var minSeverity: Int get() = sp.getInt("minsev", 2); set(v) = sp.edit().putInt("minsev", v).apply()
     var intervalSec: Int get() = sp.getInt("interval", 60); set(v) = sp.edit().putInt("interval", v).apply()
+    var mailScript: String get() = sp.getString("mailscript", "ZbxMobile e-mail") ?: "ZbxMobile e-mail"
+        set(v) = sp.edit().putString("mailscript", v).apply()
+    /** 0 = SMTP az appból (a Zabbix E-mail médiatípus beállításaival), 1 = Zabbix globális szkript */
+    var mailMode: Int get() = sp.getInt("mailmode", 0); set(v) = sp.edit().putInt("mailmode", v).apply()
 
     fun inWindow(): Boolean {
         if (mode == 0) return true

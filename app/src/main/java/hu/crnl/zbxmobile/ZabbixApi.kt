@@ -13,7 +13,7 @@ class ZbxException(msg: String, val auth: Boolean = false) : Exception(msg)
 
 object ZabbixApi {
     private val client = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
+        .connectTimeout(15, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build()
 
     private class Sess(val token: String, val bearer: Boolean)
     private val sessions = ConcurrentHashMap<String, Sess>()
@@ -115,7 +115,6 @@ object ZabbixApi {
         }
     }
 
-    /** Az összes engedélyezett trigger (hoszt, állapot, utolsó értékek) – a Triggerek fülhöz. */
     fun triggers(server: Server): List<TriggerInfo> = withSession(server) { s ->
         val arr = rpc(server.url, "trigger.get", JSONObject()
             .put("output", JSONArray().put("triggerid").put("description").put("priority").put("value").put("lastchange"))
@@ -138,7 +137,6 @@ object ZabbixApi {
         }
     }
 
-    /** A trigger numerikus (float/uint) adatelemei – ezekből készül a grafikon. */
     fun items(server: Server, triggerId: String): List<Item> = withSession(server) { s ->
         if (triggerId.isBlank()) return@withSession emptyList<Item>()
         val tr = rpc(server.url, "trigger.get", JSONObject().put("triggerids", JSONArray().put(triggerId))
@@ -174,5 +172,71 @@ object ZabbixApi {
         if (message.isNotBlank()) p.put("message", message)
         rpc(server.url, "event.acknowledge", p, s)
         Unit
+    }
+
+    fun addMessage(server: Server, eventId: String, message: String) = withSession(server) { s ->
+        rpc(server.url, "event.acknowledge", JSONObject().put("eventids", JSONArray().put(eventId))
+            .put("action", 4).put("message", message), s)
+        Unit
+    }
+
+    fun mailUsers(server: Server): List<MailUser> = withSession(server) { s ->
+        val us = rpc(server.url, "user.get", JSONObject()
+            .put("output", JSONArray().put("userid").put("username").put("name").put("surname"))
+            .put("selectMedias", JSONArray().put("sendto").put("active").put("mediatypeid"))
+            .put("sortfield", JSONArray().put("username")), s) as JSONArray
+        (0 until us.length()).map { us.getJSONObject(it) }.map { u ->
+            val full = listOf(u.optString("surname"), u.optString("name")).filter { it.isNotBlank() }.joinToString(" ")
+            val login = u.optString("username")
+            val addrs = LinkedHashSet<String>()
+            val ms = u.optJSONArray("medias") ?: JSONArray()
+            for (i in 0 until ms.length()) {
+                val m = ms.getJSONObject(i)
+                if (m.optString("active", "0") != "0") continue
+                val st = m.opt("sendto")
+                val list = when (st) {
+                    is JSONArray -> (0 until st.length()).map { st.optString(it) }
+                    is String -> listOf(st)
+                    else -> emptyList()
+                }
+                list.map { it.trim() }.filter { EMAIL_RE.matches(it) }.forEach { addrs.add(it) }
+            }
+            MailUser(u.getString("userid"), if (full.isBlank()) login else "$full ($login)", addrs.toList())
+        }
+    }
+
+    /** Az első engedélyezett E-mail típusú médiatípus SMTP beállításai (a jelszó az API-ból nem olvasható). */
+    fun smtpConfig(server: Server): SmtpCfg = withSession(server) { s ->
+        val a = rpc(server.url, "mediatype.get", JSONObject()
+            .put("output", JSONArray().put("mediatypeid").put("name").put("type").put("status")
+                .put("smtp_server").put("smtp_port").put("smtp_helo").put("smtp_email")
+                .put("smtp_security").put("smtp_verify_peer").put("smtp_authentication").put("username"))
+            .put("filter", JSONObject().put("type", 0)), s) as JSONArray
+        val o = (0 until a.length()).map { a.getJSONObject(it) }.sortedBy { it.optString("status", "0") }.firstOrNull()
+            ?: throw ZbxException("Nincs E-mail típusú médiatípus ezen a szerveren.")
+        val auth = o.optString("smtp_authentication", "0")
+        if (auth != "0" && auth != "1") throw ZbxException("Ez a hitelesítési mód (pl. OAuth) az appban nem támogatott.")
+        SmtpCfg(o.optString("smtp_server"), o.optString("smtp_port", "25").toIntOrNull() ?: 25,
+            o.optString("smtp_security", "0").toIntOrNull() ?: 0, o.optString("smtp_email"),
+            o.optString("smtp_helo"), auth == "1", o.optString("username"),
+            o.optString("smtp_verify_peer", "0") == "1")
+    }
+
+    /** E-mail küldése Zabbix globális szkripttel (Zabbix 7.0+, {MANUALINPUT} = címzett). */
+    fun sendMail(server: Server, eventId: String, scriptName: String, address: String): String {
+        require(EMAIL_RE.matches(address)) { "Érvénytelen e-mail cím" }
+        return withSession(server) { s ->
+            val sc = rpc(server.url, "script.get", JSONObject()
+                .put("output", JSONArray().put("scriptid").put("name").put("scope"))
+                .put("filter", JSONObject().put("name", JSONArray().put(scriptName))), s) as JSONArray
+            if (sc.length() == 0) throw ZbxException(
+                "Nem található \"$scriptName\" nevű globális szkript ezen a szerveren (lásd README.md).")
+            val id = sc.getJSONObject(0).getString("scriptid")
+            val res = rpc(server.url, "script.execute", JSONObject().put("scriptid", id)
+                .put("eventid", eventId).put("manualinput", address), s) as JSONObject
+            if (res.optString("response") != "success")
+                throw ZbxException("A szkript futtatása sikertelen: " + res.optString("value"))
+            res.optString("value")
+        }
     }
 }
