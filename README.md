@@ -232,4 +232,6 @@ A lista és az értesítések ugyanazt a szűrést használják, szerverenként 
 
 ## Licenc
 
-MIT, lásd a [LICENSE](LICENSE) fájlt. Publikálás előtt írd be a saját neved a licencfájlba.
+A projekt a **GNU General Public License v3.0 (GPL-3.0)** licenc feltételei szerint használható, módosítható és terjeszthető.
+
+Részletek: [LICENSE](LICENSE).
