@@ -149,10 +149,13 @@ curl -sS --url 'smtp://smtp.pelda.hu:587' --ssl-reqd \
   --user 'smtpfelhasznalo:jelszo' -T - <<'ZBXMAIL_EOF'
 From: zabbix@pelda.hu
 To: {MANUALINPUT}
-Subject: [Zabbix] {EVENT.NAME}
+Subject: [Zabbix] Hiba: {EVENT.NAME}
 Content-Type: text/plain; charset=UTF-8
 
-Kérlek nézd meg ezt a problémát a Zabbixban.
+Szia!
+
+Kérlek nézd meg mi van vele, hiba leírása:
+
 Probléma: {EVENT.NAME}
 Hoszt: {HOST.NAME}
 ZBXMAIL_EOF
