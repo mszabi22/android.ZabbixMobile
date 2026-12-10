@@ -136,7 +136,6 @@ Szia!
 
 Kérlek nézd meg mi van vele, hiba leírása:
 
-
 Probléma: {EVENT.NAME}
 Hoszt: {HOST.NAME}
 Súlyosság: {EVENT.SEVERITY}
