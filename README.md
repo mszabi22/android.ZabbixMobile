@@ -233,5 +233,3 @@ A lista és az értesítések ugyanazt a szűrést használják, szerverenként 
 ## Licenc
 
 A projekt a **GNU General Public License v3.0 (GPL-3.0)** licenc feltételei szerint használható, módosítható és terjeszthető.
-
-Részletek: [LICENSE](LICENSE).
