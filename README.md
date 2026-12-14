@@ -29,7 +29,7 @@ Kotlin + Jetpack Compose (Material 3), `minSdk 26` (Android 8.0), `targetSdk 35`
 - **Problémák lista** az összes szerverről, súlyosság szerint színezve; a kártyák bal szélén **szerverenként eltérő színű csík** jelzi a forrást.
 - **Grafikonok**: egy problémára vagy triggerre koppintva vonaldiagramok jelennek meg a trigger adatelemeiről (1 óra, 6 óra, 24 óra, 7 nap, 30 nap), a probléma kezdetének jelölésével.
 - **Triggerek fül**: az összes engedélyezett trigger a hoszt színével jelölve, utolsó értékekkel; szűrhető (keresés, állapot, súlyosság, szerver) és csoportosítható (szerver, hoszt, súlyosság, állapot).
-- **E-mail értesítés küldése** egy Zabbix felhasználónak a problémáról (jobbra húzással).
+- **E-mail értesítés küldése** egy Zabbix felhasználónak a problémáról (jobbra húzással). Alapból a Zabbix szerver küldi a levelet egy globális szkripttel (pl. a helyi postfixszel), így a telefonnak nem kell elérnie a levelezőszervert.
 - Adaptív alkalmazásikon (Android 13-tól egyszínű, témázott változattal).
 
 ## Képernyők és kezelés
@@ -39,7 +39,7 @@ Kotlin + Jetpack Compose (Material 3), `minSdk 26` (Android 8.0), `targetSdk 35`
 | **Problémák** | Aktív, nyugtázatlan problémák. Koppintás: grafikon. Balra húzás: nyugtázás megjegyzés nélkül. Jobbra húzás: e-mail küldése. A kártyán külön gomb a megjegyzéses nyugtázáshoz. |
 | **Triggerek** | Az összes engedélyezett trigger, keresés, szűrők és csoportosítás. Koppintás: grafikon. |
 | **Szerverek** | Szerverek hozzáadása és törlése. A színes körre koppintva a szerver színe váltható. |
-| **Beállítások** | Értesítések be/ki, 0–24 vagy munkaidő (óra:perc pontossággal), minimum súlyosság, lekérdezési időköz, az e-mail küldés módja. |
+| **Beállítások** | Értesítések be/ki, 0–24 vagy munkaidő (óra:perc pontossággal), minimum súlyosság, lekérdezési időköz, az e-mail küldés módja (alapból a Zabbix szerveren át). |
 
 ## Követelmények
 
@@ -54,8 +54,8 @@ Kotlin + Jetpack Compose (Material 3), `minSdk 26` (Android 8.0), `targetSdk 35`
 | Funkció | Szükséges verzió |
 |---|---|
 | Bejelentkezés, problémák, triggerek, grafikon, nyugtázás | 5.0+ (az app a verzióhoz igazodik: 5.4-től `username`, 6.4-től Bearer token) |
-| E-mail küldés az appból (SMTP mód) | olyan szerver, amelyen van E-mail típusú médiatípus, és a felhasználó olvashatja (`mediatype.get`, `user.get`) |
-| E-mail küldés Zabbix globális szkripttel | 7.0+ (`{MANUALINPUT}`) |
+| E-mail küldés a Zabbix szerveren át (alapértelmezett) | 7.0+ (`{MANUALINPUT}`), a szerveren működő `sendmail` (pl. postfix) |
+| E-mail küldés az appból (SMTP, tartalék) | olyan szerver, amelyen van E-mail típusú médiatípus, és a felhasználó olvashatja (`mediatype.get`, `user.get`) |
 
 **Fordításhoz**
 
@@ -102,35 +102,56 @@ Az első lekérdezéskor már meglévő problémák nem küldenek értesítést,
 
 ## E-mail értesítés küldése
 
-Egy problémakártyát jobbra húzva megnyílik a Zabbix felhasználók listája az e-mail címeikkel (a felhasználók aktív médiáiból). Kiválasztod a címzettet, a **Küldés** gombra koppintasz, és a címzett levelet kap a problémáról (neve, hoszt, súlyosság, kezdési idő, link az esemény oldalára). Az app ezután megjegyzést fűz az eseményhez, de nem nyugtázza azt.
+Egy problémakártyát jobbra húzva megnyílik a Zabbix felhasználók listája az e-mail címeikkel (a felhasználók aktív médiáiból). Kiválasztod a címzettet, a **Küldés** gombra koppintasz, és a címzett levelet kap a problémáról (neve, hoszt, súlyosság, kezdési idő). Az app ezután megjegyzést fűz az eseményhez, de nem nyugtázza azt.
 
-A Zabbix API-nak nincs olyan metódusa, amely közvetlenül a médiatípusán keresztül küldene levelet, ezért két mód közül lehet választani (**Beállítások → E-mail küldés módja**).
+A Zabbix API-nak nincs olyan metódusa, amely egy tetszőleges címzettnek közvetlenül a médiatípusán keresztül küldene levelet, ezért két mód közül lehet választani (**Beállítások → E-mail küldés módja**).
 
-### 1. mód: SMTP az appból (alapértelmezett)
+### 1. mód: a Zabbix szerveren át (alapértelmezett, ajánlott, Zabbix 7.0+)
 
-- Az app kiolvassa a szerver E-mail típusú médiatípusának beállításait (`mediatype.get`): SMTP szerver, port, titkosítás (nincs, STARTTLS, SSL/TLS), feladó cím, felhasználónév.
-- A médiatípus jelszava az API-ból nem olvasható, ezért az első küldéskor egyszer meg kell adni. Az app szerverenként titkosítva tárolja.
-- **Korlát:** a telefonnak el kell érnie az SMTP szervert. Ha a relay csak a Zabbix szerver IP-címéről fogad levelet, ez a mód nem működik.
+A levelet a Zabbix szerver küldi egy globális szkripttel, amelyet az app a `script.execute` hívással indít el, a címzett e-mail címét pedig a `{MANUALINPUT}` makróban adja át. Előnye, hogy a telefonnak nem kell elérnie a levelezőszervert, és a relay-jelszó sem kerül a telefonra. Ha a relay csak a Zabbix szerver IP-jéről fogad levelet, ez az egyetlen járható mód.
 
-### 2. mód: Zabbix globális szkript (Zabbix 7.0+)
-
-A levelet a Zabbix szerver küldi egy globális szkripttel, amelyet az app a `script.execute` hívással indít el, a címzett e-mail címét pedig a `{MANUALINPUT}` makróban adja át. A megoldás a következőket igényli.
-
-1. A `zabbix_server.conf`-ban legyen `EnableGlobalScripts=1`, majd indítsd újra a `zabbix-server` szolgáltatást (új telepítésnél előfordulhat, hogy alapból `0`). Ha az eseményt proxy figyeli, a proxyn az `EnableRemoteCommands=1` beállítás kell.
-2. Hozz létre egy globális szkriptet a webes felületen (**Alerts → Scripts → Create script**):
-   - Name: `ZbxMobile e-mail` (a Beállításokban átírható)
-   - Scope: **Manual event action**
-   - Type: **Script**, Execute on: **Zabbix server**
-   - **Enable user input** bekapcsolva; prompt: `Címzett e-mail`; validáció (reguláris kifejezés): `^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$`
-   - Jogosultság: azok a felhasználócsoportok, akik használják (az API-felhasználónak futtatnia kell tudnia).
-3. Parancs (RHEL/Rocky + postfix; Debian alatt `/usr/sbin/sendmail -t`):
+**1. A levelezés a Zabbix szerveren (postfix, továbbítás a relay felé)**
 
 ```bash
-cat <<'ZBXMAIL_EOF' | /usr/sbin/sendmail.postfix -t
+# Debian / Ubuntu
+sudo apt install postfix        # a kérdésnél válaszd: "Satellite system" vagy "Internet with smarthost"
+# Rocky / RHEL
+sudo dnf install postfix
+
+sudo postconf -e 'relayhost = [smtp.pelda.hu]:25'
+sudo postconf -e 'inet_interfaces = loopback-only'   # csak helyi küldés, ne legyen nyitott relay
+sudo systemctl enable --now postfix
+```
+
+A relayhez tartozó TLS és SASL beállítások a Postfix dokumentációjában vannak. Próbáld ki a szerveren, ugyanazzal a felhasználóval, amellyel a Zabbix a szkriptet futtatja:
+
+```bash
+printf 'To: te@pelda.hu\nFrom: zabbix@pelda.hu\nSubject: teszt\n\nteszt\n' | sudo -u zabbix /usr/sbin/sendmail -t -i -f zabbix@pelda.hu
+```
+
+Ha a levél nem érkezik meg, nézd meg: `mailq` és `journalctl -u postfix`. A postfix akkor is nullával tér vissza, ha a levél csak a sorba került, ezért egy későbbi kézbesítési hiba az appban nem látszik, a naplóban viszont igen.
+
+**2. A Zabbix szerver beállítása**
+
+A `zabbix_server.conf`-ban legyen `EnableGlobalScripts=1`, majd indítsd újra a `zabbix-server` szolgáltatást (új telepítésnél előfordulhat, hogy alapból `0`). Ha az eseményt proxy figyeli, a proxyn az `EnableRemoteCommands=1` beállítás kell.
+
+**3. A globális szkript** (webes felület: **Alerts → Scripts → Create script**)
+
+- Name: `ZbxMobile e-mail` (a Beállításokban átírható)
+- Scope: **Manual event action**
+- Type: **Script**, Execute on: **Zabbix server**
+- **Enable user input** bekapcsolva; Input prompt: `Címzett e-mail`; Input type: String; Input validation rule (reguláris kifejezés): `^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$`
+- Required host permissions: Read
+- Commands:
+
+```bash
+cat <<'ZBXMAIL_EOF' | /usr/sbin/sendmail -t -i -f zabbix@pelda.hu
 To: {MANUALINPUT}
 From: zabbix@pelda.hu
 Subject: [Zabbix] {EVENT.NAME}
+MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
 
 Kérlek nézd meg ezt a problémát a Zabbixban.
 
@@ -141,24 +162,19 @@ Kezdete: {EVENT.DATE} {EVENT.TIME}
 ZBXMAIL_EOF
 ```
 
-Ha nincs helyi MTA, a levelet `curl`-lel is elküldheted egy SMTP szervernek:
+A `zabbix@pelda.hu` címet cseréld a saját feladó címedre. A szkript törzse idézőjeles heredoc (`'ZBXMAIL_EOF'`), így a makrók értéke nem kerül a shell értelmezőjébe.
 
-```bash
-curl -sS --url 'smtp://smtp.pelda.hu:587' --ssl-reqd \
-  --mail-from 'zabbix@pelda.hu' --mail-rcpt '{MANUALINPUT}' \
-  --user 'smtpfelhasznalo:jelszo' -T - <<'ZBXMAIL_EOF'
-From: zabbix@pelda.hu
-To: {MANUALINPUT}
-Subject: [Zabbix] {EVENT.NAME}
-Content-Type: text/plain; charset=UTF-8
+**4. A Zabbix felhasználó jogosultsága**
 
-Kérlek nézd meg ezt a problémát a Zabbixban.
-Probléma: {EVENT.NAME}
-Hoszt: {HOST.NAME}
-ZBXMAIL_EOF
-```
+Az appban használt Zabbix felhasználó szerepkörében (**Users → User roles**) engedélyezd az **Execute scripts** műveletet, és olvasási joga legyen az érintett hosztokra.
 
-SELinux (Rocky/RHEL) alatt a `curl` hálózati kapcsolatához kellhet: `sudo setsebool -P zabbix_can_network 1`.
+Ha a szkript más néven szerepel, a nevét a **Beállítások** fülön írd át.
+
+### 2. mód: SMTP az appból (tartalék)
+
+- Az app kiolvassa a szerver E-mail típusú médiatípusának beállításait (`mediatype.get`): SMTP szerver, port, titkosítás (nincs, STARTTLS, SSL/TLS), feladó cím, felhasználónév.
+- A médiatípus jelszava az API-ból nem olvasható, ezért az első küldéskor egyszer meg kell adni. Az app szerverenként titkosítva tárolja.
+- **Korlát:** a telefonnak el kell érnie az SMTP szervert. Ha a relay csak a Zabbix szerver IP-címéről fogad levelet, ez a mód nem működik. Az OAuth-os médiatípusokat sem támogatja.
 
 ## Mely problémák látszanak?
 
@@ -223,8 +239,11 @@ A lista és az értesítések ugyanazt a szűrést használják, szerverenként 
 
 | Üzenet / jelenség | Ok és megoldás |
 |---|---|
-| `Global script execution on Zabbix server is disabled by server configuration.` | A szerveren az `EnableGlobalScripts=0`. Állítsd `1`-re a `zabbix_server.conf`-ban, majd indítsd újra a `zabbix-server`-t. |
-| `sendmail: nincs ilyen fájl vagy könyvtár` | RHEL/Rocky alatt a postfix binárisa `/usr/sbin/sendmail.postfix`, vagy állítsd be: `sudo alternatives --set mta /usr/sbin/sendmail.postfix`. Konténerben vagy másik gépen futó Zabbix szervernél a `curl`-os SMTP változat használható. |
+| `A Zabbix szerveren le van tiltva a globális szkriptek futtatása` | A szerveren az `EnableGlobalScripts=0`. Állítsd `1`-re a `zabbix_server.conf`-ban, majd indítsd újra a `zabbix-server`-t. |
+| `sendmail: nincs ilyen fájl vagy könyvtár` / `not found` | Nincs `sendmail` a szerveren vagy más útvonalon van. Telepítsd a postfixet, vagy RHEL/Rocky alatt: `sudo alternatives --set mta /usr/sbin/sendmail.postfix`, esetleg írd át az útvonalat a szkriptben. Konténerben futó Zabbix szervernél a postfixet a konténerben kell telepíteni. |
+| A szkript sikeres, de nem érkezik meg a levél | Nézd meg a `mailq`-t és a `journalctl -u postfix` kimenetét a Zabbix szerveren: a relay elutasíthatta a címzettet vagy a feladót. |
+| `A ... szkript hatóköre nem "Manual event action"` | A globális szkript Scope mezőjét állítsd **Manual event action**-re. |
+| `...engedélyezni kell a szkriptek futtatását` | A Zabbix felhasználó szerepkörében kapcsold be az **Execute scripts** műveletet. |
 | Nem található a `ZbxMobile e-mail` szkript | Hozd létre a szkriptet (lásd fent), vagy írd át a nevét a Beállításokban. |
 | SMTP hitelesítés sikertelen | Add meg újra a jelszót az e-mail ablakban. |
 | A lista üres, a hiba egy szerver neve után jelenik meg | Ellenőrizd a szerver elérhetőségét, a tanúsítványt és a felhasználó jogosultságait. |

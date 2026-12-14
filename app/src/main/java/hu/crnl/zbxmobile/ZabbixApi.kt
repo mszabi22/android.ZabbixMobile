@@ -221,6 +221,7 @@ object ZabbixApi {
             o.optString("smtp_verify_peer", "0") == "1")
     }
 
+    /** Levélküldés a Zabbix szerveren át: "Manual event action" globális szkript, a címzett a {MANUALINPUT}. */
     fun sendMail(server: Server, eventId: String, scriptName: String, address: String): String {
         require(EMAIL_RE.matches(address)) { "Érvénytelen e-mail cím" }
         return withSession(server) { s ->
@@ -229,11 +230,25 @@ object ZabbixApi {
                 .put("filter", JSONObject().put("name", JSONArray().put(scriptName))), s) as JSONArray
             if (sc.length() == 0) throw ZbxException(
                 "Nem található \"$scriptName\" nevű globális szkript ezen a szerveren (lásd README.md).")
-            val id = sc.getJSONObject(0).getString("scriptid")
-            val res = rpc(server.url, "script.execute", JSONObject().put("scriptid", id)
-                .put("eventid", eventId).put("manualinput", address), s) as JSONObject
-            if (res.optString("response") != "success")
-                throw ZbxException("A szkript futtatása sikertelen: " + res.optString("value"))
+            val o = sc.getJSONObject(0)
+            if (o.optString("scope") != "4") throw ZbxException(
+                "A \"$scriptName\" szkript hatóköre nem \"Manual event action\" (lásd README.md).")
+            val res = try {
+                rpc(server.url, "script.execute", JSONObject().put("scriptid", o.getString("scriptid"))
+                    .put("eventid", eventId).put("manualinput", address), s) as JSONObject
+            } catch (e: ZbxException) {
+                val m = e.message.orEmpty()
+                if (m.contains("permission", true))
+                    throw ZbxException("$m\nA Zabbix felhasználó szerepkörében engedélyezni kell a szkriptek futtatását (Execute scripts).")
+                throw e
+            }
+            if (res.optString("response") != "success") {
+                val v = res.optString("value")
+                throw ZbxException(
+                    if (v.contains("EnableGlobalScripts", true) || v.contains("disabled by server configuration", true))
+                        "A Zabbix szerveren le van tiltva a globális szkriptek futtatása (EnableGlobalScripts=0). Lásd README.md."
+                    else "A szkript futtatása sikertelen: $v")
+            }
             res.optString("value")
         }
     }

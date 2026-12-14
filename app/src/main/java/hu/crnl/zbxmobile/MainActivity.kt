@@ -427,20 +427,21 @@ fun SettingsScreen(vm: MainVm) {
         HorizontalDivider(Modifier.padding(vertical = 8.dp))
         Text("E-mail küldés módja", style = MaterialTheme.typography.titleSmall)
         Row(verticalAlignment = Alignment.CenterVertically) {
-            RadioButton(mmode == 0, { mmode = 0; p.mailMode = 0 })
-            Text("SMTP az appból (a Zabbix E-mail médiatípus beállításaival)")
+            RadioButton(mmode == 1, { mmode = 1; p.mailMode = 1 })
+            Text("A Zabbix szerveren át (ajánlott, 7.0+)")
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            RadioButton(mmode == 1, { mmode = 1; p.mailMode = 1 })
-            Text("Zabbix globális szkript (7.0+)")
+            RadioButton(mmode == 0, { mmode = 0; p.mailMode = 0 })
+            Text("SMTP az appból (tartalék)")
         }
         if (mmode == 1) {
             OutlinedTextField(script, { script = it; p.mailScript = it.trim() }, singleLine = true,
                 modifier = Modifier.fillMaxWidth(), label = { Text("Globális szkript neve a Zabbixban") })
-            Text("A szkriptet szerverenként létre kell hozni (lásd README.md).", style = MaterialTheme.typography.bodySmall)
+            Text("A levelet a Zabbix szerver küldi (pl. a helyi postfixszel), a telefonnak nem kell elérnie a levelezőszervert. " +
+                "A szkriptet szerverenként létre kell hozni (lásd README.md).", style = MaterialTheme.typography.bodySmall)
         } else {
-            Text("Az SMTP szervert, portot, titkosítást és feladót a Zabbix adja; a jelszót az első küldéskor egyszer kell megadni.",
-                style = MaterialTheme.typography.bodySmall)
+            Text("A telefon közvetlenül az SMTP szerverhez kapcsolódik, a szervert, portot, titkosítást és feladót a Zabbix E-mail " +
+                "médiatípusából veszi; a jelszót az első küldéskor egyszer kell megadni.", style = MaterialTheme.typography.bodySmall)
         }
     }
 }

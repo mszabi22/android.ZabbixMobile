@@ -127,8 +127,8 @@ class Prefs(ctx: Context) {
     var intervalSec: Int get() = sp.getInt("interval", 60); set(v) = sp.edit().putInt("interval", v).apply()
     var mailScript: String get() = sp.getString("mailscript", "ZbxMobile e-mail") ?: "ZbxMobile e-mail"
         set(v) = sp.edit().putString("mailscript", v).apply()
-    /** 0 = SMTP az appból (a Zabbix E-mail médiatípus beállításaival), 1 = Zabbix globális szkript */
-    var mailMode: Int get() = sp.getInt("mailmode", 0); set(v) = sp.edit().putInt("mailmode", v).apply()
+    /** 0 = SMTP az appból (tartalék), 1 = Zabbix globális szkript: a levelet a Zabbix szerver küldi (alapértelmezett) */
+    var mailMode: Int get() = sp.getInt("mailmode", 1); set(v) = sp.edit().putInt("mailmode", v).apply()
 
     fun inWindow(): Boolean {
         if (mode == 0) return true
