@@ -1,4 +1,4 @@
-package hu.crnl.zbxmobile
+package hu.sleepy.zbxmobile
 
 import android.Manifest
 import android.app.Application
@@ -359,7 +359,7 @@ fun ServersScreen(vm: MainVm) {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     OutlinedTextField(name, { name = it }, label = { Text("Név") }, singleLine = true)
-                    OutlinedTextField(url, { url = it }, label = { Text("Hostnév / URL (pl. zabbix.crnl.hu)") }, singleLine = true)
+                    OutlinedTextField(url, { url = it }, label = { Text("Hostnév / URL (pl. zabbix.pelda.hu)") }, singleLine = true)
                     OutlinedTextField(user, { user = it }, label = { Text("Felhasználónév") }, singleLine = true)
                     OutlinedTextField(pass, { pass = it }, label = { Text("Jelszó") }, singleLine = true,
                         visualTransformation = PasswordVisualTransformation())

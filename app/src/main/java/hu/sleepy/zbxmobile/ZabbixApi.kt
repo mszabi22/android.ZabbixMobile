@@ -1,4 +1,4 @@
-package hu.crnl.zbxmobile
+package hu.sleepy.zbxmobile
 
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient

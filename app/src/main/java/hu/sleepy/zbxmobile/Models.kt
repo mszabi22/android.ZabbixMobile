@@ -1,4 +1,4 @@
-package hu.crnl.zbxmobile
+package hu.sleepy.zbxmobile
 
 import android.content.Context
 import android.content.SharedPreferences

@@ -1,4 +1,4 @@
-package hu.crnl.zbxmobile
+package hu.sleepy.zbxmobile
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.horizontalScroll

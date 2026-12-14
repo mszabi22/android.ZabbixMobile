@@ -4,10 +4,10 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 android {
-    namespace = "hu.crnl.zbxmobile"
+    namespace = "hu.sleepy.zbxmobile"
     compileSdk = 35
     defaultConfig {
-        applicationId = "hu.crnl.zbxmobile"
+        applicationId = "hu.sleepy.zbxmobile"
         minSdk = 26
         targetSdk = 35
         versionCode = 11

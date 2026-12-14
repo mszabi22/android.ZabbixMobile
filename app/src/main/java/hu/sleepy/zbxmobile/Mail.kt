@@ -1,4 +1,4 @@
-package hu.crnl.zbxmobile
+package hu.sleepy.zbxmobile
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*

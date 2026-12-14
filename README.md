@@ -211,7 +211,7 @@ A lista és az értesítések ugyanazt a szűrést használják, szerverenként 
 │   ├── build.gradle.kts
 │   └── src/main/
 │       ├── AndroidManifest.xml
-│       ├── java/hu/crnl/zbxmobile/
+│       ├── java/hu/sleepy/zbxmobile/
 │       │   ├── MainActivity.kt   # UI (Problémák, Szerverek, Beállítások), ViewModel
 │       │   ├── Triggers.kt       # Triggerek fül: szűrés, csoportosítás
 │       │   ├── Graph.kt          # vonaldiagram és grafikon ablak
