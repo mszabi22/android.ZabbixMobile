@@ -20,7 +20,7 @@ data class Server(
 data class Problem(
     val serverId: String, val serverName: String, val eventId: String, val name: String,
     val severity: Int, val clock: Long, val acked: Boolean, val host: String, val color: Int = 0,
-    val triggerId: String = ""
+    val triggerId: String = "", val manualClose: Boolean = false
 )
 
 data class Item(val id: String, val name: String, val units: String, val valueType: Int)

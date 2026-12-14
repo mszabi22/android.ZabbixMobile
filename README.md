@@ -26,6 +26,7 @@ Kotlin + Jetpack Compose (Material 3), `minSdk 26` (Android 8.0), `targetSdk 35`
 - **Titkosított hitelesítő adatok.** A jelszavak AES-256-tal, Android Keystore-ban tárolt kulccsal titkosítva kerülnek az eszközre, így csak a szerver hozzáadásakor kell megadni őket.
 - **Értesítések** új problémákról, háttérben futó szolgáltatással. Beállítható a minimum súlyosság, a lekérdezési időköz (15–600 mp), és hogy az értesítés **0–24** vagy **csak munkaidőben** (kezdő és záró időpont percre pontosan, pl. 7:30–16:00, opcionálisan csak hétköznap) érkezzen.
 - **Nyugtázás** az appból és közvetlenül az értesítésből is, megjegyzéssel vagy anélkül.
+- **Probléma lezárása** (kézi megoldottnak jelölés, megjegyzéssel vagy anélkül) azoknál a problémáknál, ahol a trigger ezt engedélyezi.
 - **Problémák lista** az összes szerverről, súlyosság szerint színezve; a kártyák bal szélén **szerverenként eltérő színű csík** jelzi a forrást.
 - **Grafikonok**: egy problémára vagy triggerre koppintva vonaldiagramok jelennek meg a trigger adatelemeiről (1 óra, 6 óra, 24 óra, 7 nap, 30 nap), a probléma kezdetének jelölésével.
 - **Triggerek fül**: az összes engedélyezett trigger a hoszt színével jelölve, utolsó értékekkel; szűrhető (keresés, állapot, súlyosság, szerver) és csoportosítható (szerver, hoszt, súlyosság, állapot).
@@ -36,7 +37,7 @@ Kotlin + Jetpack Compose (Material 3), `minSdk 26` (Android 8.0), `targetSdk 35`
 
 | Fül | Mit tud |
 |---|---|
-| **Problémák** | Aktív, nyugtázatlan problémák. Koppintás: grafikon. Balra húzás: nyugtázás megjegyzés nélkül. Jobbra húzás: e-mail küldése. A kártyán külön gomb a megjegyzéses nyugtázáshoz. |
+| **Problémák** | Aktív, nyugtázatlan problémák. Koppintás: grafikon. Balra húzás: nyugtázás megjegyzés nélkül. Jobbra húzás: e-mail küldése. A kártyán külön gomb a megjegyzéses nyugtázáshoz, és ha a trigger engedi, a **Lezárás** gomb. |
 | **Triggerek** | Az összes engedélyezett trigger, keresés, szűrők és csoportosítás. Koppintás: grafikon. |
 | **Szerverek** | Szerverek hozzáadása és törlése. A színes körre koppintva a szerver színe váltható. |
 | **Beállítások** | Értesítések be/ki, 0–24 vagy munkaidő (óra:perc pontossággal), minimum súlyosság, lekérdezési időköz, az e-mail küldés módja (alapból a Zabbix szerveren át). |
@@ -47,7 +48,7 @@ Kotlin + Jetpack Compose (Material 3), `minSdk 26` (Android 8.0), `targetSdk 35`
 
 - Android 8.0 (API 26) vagy újabb eszköz.
 - A Zabbix szerver webes felülete (`api_jsonrpc.php`) HTTPS-en elérhető legyen a telefonról. Sima HTTP-t az app nem enged (`usesCleartextTraffic=false`).
-- A Zabbix felhasználónak joga legyen a megfigyelt hosztokat olvasni, a nyugtázáshoz pedig a problémát frissíteni.
+- A Zabbix felhasználónak joga legyen a megfigyelt hosztokat olvasni, a nyugtázáshoz pedig a problémát frissíteni. A lezáráshoz a szerepkörben engedélyezni kell a **Close problems** műveletet (az **Acknowledge problems** a nyugtázáshoz kell).
 
 **Zabbix verziók**
 
@@ -201,6 +202,7 @@ A lista és az értesítések ugyanazt a szűrést használják, szerverenként 
 - **Grafikon:** `history.get` (24 óránál rövidebb időtávra) vagy `trend.get` (hosszabbra); az app a vonaldiagramot saját maga rajzolja ki (Compose Canvas), legfeljebb kb. 300 pontra átlagolva.
 - **Értesítések:** előtér-szolgáltatás (`specialUse` típus) kérdezi le a szervereket; bootkor magától elindul.
 - **Nyugtázás:** `event.acknowledge` (nyugtázás: 2, nyugtázás megjegyzéssel: 6, csak megjegyzés: 4).
+- **Lezárás:** `event.acknowledge` (lezárás: 1, lezárás megjegyzéssel: 5). Csak olyan triggernél működik, amelynél az **Allow manual close** be van kapcsolva; az app a `trigger.get` `manual_close` mezőjéből tudja, hogy melyik problémánál jelenjen meg a gomb.
 - **E-mail:** lásd fent; az SMTP módban JavaMail (`android-mail`).
 
 ## Projektfelépítés
@@ -242,6 +244,8 @@ A lista és az értesítések ugyanazt a szűrést használják, szerverenként 
 | `A Zabbix szerveren le van tiltva a globális szkriptek futtatása` | A szerveren az `EnableGlobalScripts=0`. Állítsd `1`-re a `zabbix_server.conf`-ban, majd indítsd újra a `zabbix-server`-t. |
 | `sendmail: nincs ilyen fájl vagy könyvtár` / `not found` | Nincs `sendmail` a szerveren vagy más útvonalon van. Telepítsd a postfixet, vagy RHEL/Rocky alatt: `sudo alternatives --set mta /usr/sbin/sendmail.postfix`, esetleg írd át az útvonalat a szkriptben. Konténerben futó Zabbix szervernél a postfixet a konténerben kell telepíteni. |
 | A szkript sikeres, de nem érkezik meg a levél | Nézd meg a `mailq`-t és a `journalctl -u postfix` kimenetét a Zabbix szerveren: a relay elutasíthatta a címzettet vagy a feladót. |
+| Nincs **Lezárás** gomb egy problémánál | A trigger beállításainál (**Data collection → Hosts → Triggers**) kapcsold be az **Allow manual close** jelölőnégyzetet. Az app csak a frissítés után látja a változást. |
+| `...engedélyezni kell a problémák lezárását` | A Zabbix felhasználó szerepkörében kapcsold be a **Close problems** műveletet. |
 | `A ... szkript hatóköre nem "Manual event action"` | A globális szkript Scope mezőjét állítsd **Manual event action**-re. |
 | `...engedélyezni kell a szkriptek futtatását` | A Zabbix felhasználó szerepkörében kapcsold be az **Execute scripts** műveletet. |
 | Nem található a `ZbxMobile e-mail` szkript | Hozd létre a szkriptet (lásd fent), vagy írd át a nevét a Beállításokban. |

@@ -78,11 +78,15 @@ object ZabbixApi {
         val trigIds = JSONArray()
         rows.filter { isTrig(it) }.map { it.getString("objectid") }.distinct().forEach { trigIds.put(it) }
         var monitored: Set<String>? = null
+        val closable = HashSet<String>()
         if (trigIds.length() > 0) {
             monitored = try {
                 val tr = rpc(server.url, "trigger.get", JSONObject().put("triggerids", trigIds)
-                    .put("monitored", true).put("output", JSONArray().put("triggerid")), s) as JSONArray
-                (0 until tr.length()).map { tr.getJSONObject(it).getString("triggerid") }.toSet()
+                    .put("monitored", true)
+                    .put("output", JSONArray().put("triggerid").put("manual_close")), s) as JSONArray
+                (0 until tr.length()).map { tr.getJSONObject(it) }.onEach {
+                    if (it.optString("manual_close", "0") == "1") closable.add(it.getString("triggerid"))
+                }.map { it.getString("triggerid") }.toSet()
             } catch (e: ZbxException) { if (e.auth) throw e else null }
         }
 
@@ -111,7 +115,8 @@ object ZabbixApi {
             val id = it.getString("eventid")
             Problem(server.id, server.name, id, it.optString("name"), it.optString("severity", "0").toInt(),
                 it.optString("clock", "0").toLong(), false, hosts[id].orEmpty(), server.color,
-                if (isTrig(it)) it.getString("objectid") else "")
+                if (isTrig(it)) it.getString("objectid") else "",
+                isTrig(it) && it.getString("objectid") in closable)
         }
     }
 
@@ -171,6 +176,22 @@ object ZabbixApi {
             .put("action", if (message.isBlank()) 2 else 6)
         if (message.isNotBlank()) p.put("message", message)
         rpc(server.url, "event.acknowledge", p, s)
+        Unit
+    }
+
+    /** Probléma kézi lezárása (event.acknowledge, action 1; megjegyzéssel 1+4 = 5). Csak "Allow manual close" triggernél megy. */
+    fun closeProblem(server: Server, eventId: String, message: String) = withSession(server) { s ->
+        val p = JSONObject().put("eventids", JSONArray().put(eventId))
+            .put("action", if (message.isBlank()) 1 else 5)
+        if (message.isNotBlank()) p.put("message", message)
+        try {
+            rpc(server.url, "event.acknowledge", p, s)
+        } catch (e: ZbxException) {
+            val m = e.message.orEmpty()
+            if (!e.auth && m.contains("permission", true))
+                throw ZbxException("$m\nA Zabbix felhasználó szerepkörében engedélyezni kell a problémák lezárását (Close problems).")
+            throw e
+        }
         Unit
     }
 

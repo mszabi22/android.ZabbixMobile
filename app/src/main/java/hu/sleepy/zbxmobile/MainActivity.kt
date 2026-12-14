@@ -185,6 +185,18 @@ class MainVm(app: Application) : AndroidViewModel(app) {
         triggers = triggers.map { if (it.serverId == id) it.copy(color = next) else it }
     }
 
+    fun close(p: Problem, msg: String) {
+        viewModelScope.launch {
+            val s = servers.firstOrNull { it.id == p.serverId } ?: return@launch
+            val r = withContext(Dispatchers.IO) { runCatching { ZabbixApi.closeProblem(s, p.eventId, msg) } }
+            if (r.isFailure) { error = r.exceptionOrNull()?.message; failTick++ } else {
+                problems = problems.filter { it.serverId != p.serverId || it.eventId != p.eventId }
+            }
+            loading = false
+            refresh()
+        }
+    }
+
     fun ack(p: Problem, msg: String) {
         viewModelScope.launch {
             val s = servers.firstOrNull { it.id == p.serverId } ?: return@launch
@@ -240,6 +252,8 @@ fun App(vm: MainVm = viewModel()) {
 @Composable
 fun ProblemsScreen(vm: MainVm) {
     var target by remember { mutableStateOf<Problem?>(null) }
+    var closeTarget by remember { mutableStateOf<Problem?>(null) }
+    var closeMsg by remember { mutableStateOf("") }
     var detail by remember { mutableStateOf<Problem?>(null) }
     var msg by remember { mutableStateOf("") }
     LaunchedEffect(Unit) { while (true) { vm.refresh(); delay(30000) } }
@@ -299,7 +313,10 @@ fun ProblemsScreen(vm: MainVm) {
                                     Text("${p.host} · ${p.serverName}", style = MaterialTheme.typography.bodySmall)
                                     Text("${SEVERITIES[p.severity.coerceIn(0, 5)]} · ${fmt.format(Date(p.clock * 1000))}",
                                         style = MaterialTheme.typography.bodySmall)
-                                    TextButton({ target = p; msg = "" }) { Text("Nyugtázás megjegyzéssel") }
+                                    Row {
+                                        TextButton({ target = p; msg = "" }) { Text("Nyugtázás megjegyzéssel") }
+                                        if (p.manualClose) TextButton({ closeTarget = p; closeMsg = "" }) { Text("Lezárás") }
+                                    }
                                 }
                             }
                         }
@@ -310,6 +327,19 @@ fun ProblemsScreen(vm: MainVm) {
     }
     detail?.let { GraphDialog(vm, it) { detail = null } }
     vm.mailTarget?.let { MailDialog(vm, it) }
+    closeTarget?.let { p ->
+        AlertDialog(onDismissRequest = { closeTarget = null },
+            title = { Text("Probléma lezárása") },
+            text = {
+                Column {
+                    Text(p.name, style = MaterialTheme.typography.bodyMedium)
+                    Text("A probléma a Zabbixban kézzel lezárt (megoldott) állapotba kerül.", style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(closeMsg, { closeMsg = it }, label = { Text("Megjegyzés (opcionális)") })
+                }
+            },
+            confirmButton = { TextButton({ vm.close(p, closeMsg); closeTarget = null }) { Text("Lezárás") } },
+            dismissButton = { TextButton({ closeTarget = null }) { Text("Mégse") } })
+    }
     target?.let { p ->
         AlertDialog(onDismissRequest = { target = null },
             title = { Text("Nyugtázás") },
