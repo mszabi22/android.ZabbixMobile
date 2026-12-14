@@ -27,6 +27,9 @@ Kotlin + Jetpack Compose (Material 3), `minSdk 26` (Android 8.0), `targetSdk 35`
 - **Értesítések** új problémákról, háttérben futó szolgáltatással. Beállítható a minimum súlyosság, a lekérdezési időköz (15–600 mp), és hogy az értesítés **0–24** vagy **csak munkaidőben** (kezdő és záró időpont percre pontosan, pl. 7:30–16:00, opcionálisan csak hétköznap) érkezzen.
 - **Nyugtázás** az appból és közvetlenül az értesítésből is, megjegyzéssel vagy anélkül.
 - **Probléma lezárása** (kézi megoldottnak jelölés, megjegyzéssel vagy anélkül) azoknál a problémáknál, ahol a trigger ezt engedélyezi.
+- **Elnémítás** 1, 4 vagy 24 órára: a probléma a Zabbix saját elnyomását használja, ezért a szerveren is elnyomottá válik, majd a határidő után magától visszatér (és újra értesít).
+- **„Szerver nem elérhető" értesítés**: ha egy szerver lekérdezése 3 egymást követő alkalommal sikertelen (időtúllépés, hibás jelszó, TLS-hiba stb.), az app értesít az okkal, majd az értesítés eltűnik, amint a szerver újra válaszol. Ha magának a telefonnak nincs hálózata, nem jelez.
+- A problémák **korát** is mutatja a kártya („2 órája", „3 napja"), a pontos időpont mellett.
 - **Problémák lista** az összes szerverről, súlyosság szerint színezve; a kártyák bal szélén **szerverenként eltérő színű csík** jelzi a forrást.
 - **Grafikonok**: egy problémára vagy triggerre koppintva vonaldiagramok jelennek meg a trigger adatelemeiről (1 óra, 6 óra, 24 óra, 7 nap, 30 nap), a probléma kezdetének jelölésével.
 - **Triggerek fül**: az összes engedélyezett trigger a hoszt színével jelölve, utolsó értékekkel; szűrhető (keresés, állapot, súlyosság, szerver) és csoportosítható (szerver, hoszt, súlyosság, állapot).
@@ -48,7 +51,7 @@ Kotlin + Jetpack Compose (Material 3), `minSdk 26` (Android 8.0), `targetSdk 35`
 
 - Android 8.0 (API 26) vagy újabb eszköz.
 - A Zabbix szerver webes felülete (`api_jsonrpc.php`) HTTPS-en elérhető legyen a telefonról. Sima HTTP-t az app nem enged (`usesCleartextTraffic=false`).
-- A Zabbix felhasználónak joga legyen a megfigyelt hosztokat olvasni, a nyugtázáshoz pedig a problémát frissíteni. A lezáráshoz a szerepkörben engedélyezni kell a **Close problems** műveletet (az **Acknowledge problems** a nyugtázáshoz kell).
+- A Zabbix felhasználónak joga legyen a megfigyelt hosztokat olvasni, a nyugtázáshoz pedig a problémát frissíteni. A lezáráshoz a szerepkörben engedélyezni kell a **Close problems**, az elnémításhoz a **Suppress problems** műveletet (az **Acknowledge problems** a nyugtázáshoz kell).
 
 **Zabbix verziók**
 
@@ -246,12 +249,17 @@ A lista és az értesítések ugyanazt a szűrést használják, szerverenként 
 | A szkript sikeres, de nem érkezik meg a levél | Nézd meg a `mailq`-t és a `journalctl -u postfix` kimenetét a Zabbix szerveren: a relay elutasíthatta a címzettet vagy a feladót. |
 | Nincs **Lezárás** gomb egy problémánál | A trigger beállításainál (**Data collection → Hosts → Triggers**) kapcsold be az **Allow manual close** jelölőnégyzetet. Az app csak a frissítés után látja a változást. |
 | `...engedélyezni kell a problémák lezárását` | A Zabbix felhasználó szerepkörében kapcsold be a **Close problems** műveletet. |
+| `...engedélyezni kell a problémák elnyomását` | A Zabbix felhasználó szerepkörében kapcsold be a **Suppress problems** műveletet. |
 | `A ... szkript hatóköre nem "Manual event action"` | A globális szkript Scope mezőjét állítsd **Manual event action**-re. |
 | `...engedélyezni kell a szkriptek futtatását` | A Zabbix felhasználó szerepkörében kapcsold be az **Execute scripts** műveletet. |
 | Nem található a `ZbxMobile e-mail` szkript | Hozd létre a szkriptet (lásd fent), vagy írd át a nevét a Beállításokban. |
 | SMTP hitelesítés sikertelen | Add meg újra a jelszót az e-mail ablakban. |
 | A lista üres, a hiba egy szerver neve után jelenik meg | Ellenőrizd a szerver elérhetőségét, a tanúsítványt és a felhasználó jogosultságait. |
 | Nem érkeznek értesítések | Engedélyezd az értesítéseket, és kapcsold ki az akkumulátor-optimalizálást az appnál. |
+
+## Változásnapló
+
+A változások a [CHANGELOG.md](CHANGELOG.md) fájlban követhetők.
 
 ## Licenc
 

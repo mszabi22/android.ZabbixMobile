@@ -143,3 +143,14 @@ class Prefs(ctx: Context) {
         }
     }
 }
+
+/** Eltelt idő emberbarát alakban: "most", "5 perce", "2 órája", "3 napja". */
+fun ago(clockSec: Long, nowSec: Long = System.currentTimeMillis() / 1000): String {
+    val d = (nowSec - clockSec).coerceAtLeast(0)
+    return when {
+        d < 60 -> "most"
+        d < 3600 -> "${d / 60} perce"
+        d < 86400 -> "${d / 3600} órája"
+        else -> "${d / 86400} napja"
+    }
+}

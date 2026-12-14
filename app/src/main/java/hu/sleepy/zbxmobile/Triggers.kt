@@ -110,7 +110,7 @@ fun TriggersScreen(vm: MainVm) {
                                     Spacer(Modifier.width(6.dp))
                                     Text("${t.host} · ${t.serverName}", style = MaterialTheme.typography.bodySmall)
                                 }
-                                Text("${if (bad) "PROBLÉMA" else "OK"} · ${SEVERITIES[t.priority.coerceIn(0, 5)]} · ${fmt.format(Date(t.lastchange * 1000))}",
+                                Text("${if (bad) "PROBLÉMA" else "OK"} · ${SEVERITIES[t.priority.coerceIn(0, 5)]} · ${ago(t.lastchange)} (${fmt.format(Date(t.lastchange * 1000))})",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = if (bad) Color(0xFFC62828) else Color(0xFF2E7D32))
                                 t.items.take(3).forEach {

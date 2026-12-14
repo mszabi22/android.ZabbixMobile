@@ -195,6 +195,22 @@ object ZabbixApi {
         Unit
     }
 
+    /** Probléma elnyomása a megadott időre (event.acknowledge, action 32 + suppress_until; Zabbix 6.4+). */
+    fun suppress(server: Server, eventId: String, hours: Int) = withSession(server) { s ->
+        val until = System.currentTimeMillis() / 1000 + hours * 3600L
+        val p = JSONObject().put("eventids", JSONArray().put(eventId))
+            .put("action", 32).put("suppress_until", until)
+        try {
+            rpc(server.url, "event.acknowledge", p, s)
+        } catch (e: ZbxException) {
+            val m = e.message.orEmpty()
+            if (!e.auth && m.contains("permission", true))
+                throw ZbxException("$m\nA Zabbix felhasználó szerepkörében engedélyezni kell a problémák elnyomását (Suppress problems).")
+            throw e
+        }
+        Unit
+    }
+
     fun addMessage(server: Server, eventId: String, message: String) = withSession(server) { s ->
         rpc(server.url, "event.acknowledge", JSONObject().put("eventids", JSONArray().put(eventId))
             .put("action", 4).put("message", message), s)

@@ -185,10 +185,10 @@ class MainVm(app: Application) : AndroidViewModel(app) {
         triggers = triggers.map { if (it.serverId == id) it.copy(color = next) else it }
     }
 
-    fun close(p: Problem, msg: String) {
+    private fun act(p: Problem, call: (Server) -> Unit) {
         viewModelScope.launch {
             val s = servers.firstOrNull { it.id == p.serverId } ?: return@launch
-            val r = withContext(Dispatchers.IO) { runCatching { ZabbixApi.closeProblem(s, p.eventId, msg) } }
+            val r = withContext(Dispatchers.IO) { runCatching { call(s) } }
             if (r.isFailure) { error = r.exceptionOrNull()?.message; failTick++ } else {
                 problems = problems.filter { it.serverId != p.serverId || it.eventId != p.eventId }
             }
@@ -197,17 +197,9 @@ class MainVm(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun ack(p: Problem, msg: String) {
-        viewModelScope.launch {
-            val s = servers.firstOrNull { it.id == p.serverId } ?: return@launch
-            val r = withContext(Dispatchers.IO) { runCatching { ZabbixApi.acknowledge(s, p.eventId, msg) } }
-            if (r.isFailure) { error = r.exceptionOrNull()?.message; failTick++ } else {
-                problems = problems.filter { it.serverId != p.serverId || it.eventId != p.eventId }
-            }
-            loading = false
-            refresh()
-        }
-    }
+    fun ack(p: Problem, msg: String) = act(p) { ZabbixApi.acknowledge(it, p.eventId, msg) }
+    fun close(p: Problem, msg: String) = act(p) { ZabbixApi.closeProblem(it, p.eventId, msg) }
+    fun snooze(p: Problem, hours: Int) = act(p) { ZabbixApi.suppress(it, p.eventId, hours) }
 }
 
 fun startSvc(c: Context) {
@@ -253,6 +245,7 @@ fun App(vm: MainVm = viewModel()) {
 fun ProblemsScreen(vm: MainVm) {
     var target by remember { mutableStateOf<Problem?>(null) }
     var closeTarget by remember { mutableStateOf<Problem?>(null) }
+    var snoozeTarget by remember { mutableStateOf<Problem?>(null) }
     var closeMsg by remember { mutableStateOf("") }
     var detail by remember { mutableStateOf<Problem?>(null) }
     var msg by remember { mutableStateOf("") }
@@ -311,12 +304,13 @@ fun ProblemsScreen(vm: MainVm) {
                                 Column(Modifier.padding(12.dp).fillMaxWidth()) {
                                     Text(p.name, style = MaterialTheme.typography.titleSmall)
                                     Text("${p.host} · ${p.serverName}", style = MaterialTheme.typography.bodySmall)
-                                    Text("${SEVERITIES[p.severity.coerceIn(0, 5)]} · ${fmt.format(Date(p.clock * 1000))}",
+                                    Text("${SEVERITIES[p.severity.coerceIn(0, 5)]} · ${ago(p.clock)} (${fmt.format(Date(p.clock * 1000))})",
                                         style = MaterialTheme.typography.bodySmall)
                                     Row {
                                         TextButton({ target = p; msg = "" }) { Text("Nyugtázás megjegyzéssel") }
-                                        if (p.manualClose) TextButton({ closeTarget = p; closeMsg = "" }) { Text("Lezárás") }
+                                        TextButton({ snoozeTarget = p }) { Text("Elnémítás") }
                                     }
+                                    if (p.manualClose) TextButton({ closeTarget = p; closeMsg = "" }) { Text("Lezárás") }
                                 }
                             }
                         }
@@ -327,6 +321,22 @@ fun ProblemsScreen(vm: MainVm) {
     }
     detail?.let { GraphDialog(vm, it) { detail = null } }
     vm.mailTarget?.let { MailDialog(vm, it) }
+    snoozeTarget?.let { p ->
+        AlertDialog(onDismissRequest = { snoozeTarget = null },
+            title = { Text("Elnémítás") },
+            text = {
+                Column {
+                    Text(p.name, style = MaterialTheme.typography.bodyMedium)
+                    Text("A probléma a megadott ideig el lesz rejtve (a Zabbixban is elnyomottá válik), utána magától visszatér.",
+                        style = MaterialTheme.typography.bodySmall)
+                    listOf(1 to "1 óra", 4 to "4 óra", 24 to "24 óra").forEach { (h, label) ->
+                        TextButton({ vm.snooze(p, h); snoozeTarget = null }) { Text(label) }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton({ snoozeTarget = null }) { Text("Mégse") } })
+    }
     closeTarget?.let { p ->
         AlertDialog(onDismissRequest = { closeTarget = null },
             title = { Text("Probléma lezárása") },
