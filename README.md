@@ -26,6 +26,10 @@ Kotlin + Jetpack Compose (Material 3), `minSdk 26` (Android 8.0), `targetSdk 35`
 - **Titkosított hitelesítő adatok.** A jelszavak AES-256-tal, Android Keystore-ban tárolt kulccsal titkosítva kerülnek az eszközre, így csak a szerver hozzáadásakor kell megadni őket.
 - **Értesítések** új problémákról, háttérben futó szolgáltatással. Beállítható a minimum súlyosság, a lekérdezési időköz (15–600 mp), és hogy az értesítés **0–24** vagy **csak munkaidőben** (kezdő és záró időpont percre pontosan, pl. 7:30–16:00, opcionálisan csak hétköznap) érkezzen.
 - **Nyugtázás** az appból és közvetlenül az értesítésből is, megjegyzéssel vagy anélkül.
+- **Szerverek ki/be kapcsolása**: a Szerverek fülön minden szerver mellett csúszka van. Az inaktív szervert az app nem kérdezi le, nem értesít róla, és nem zavarja a listákat, a beállításai viszont megmaradnak.
+- **HTTP VPN-en belül**: ha a szerver címe `http://`-vel kezdődik, az app csak akkor csatlakozik, ha a telefonon aktív a VPN, és a szerver címe a VPN útvonalai között szerepel. Ezt a Beállítások → *HTTP engedélyezése VPN-en belül* kapcsolóval lehet tiltani.
+- **Témaválasztás**: Rendszer, Világos vagy Sötét. A sötét téma alapszíne a `#2c3d57`.
+- **Névjegy** a Beállítások alján: verzió, licenc, link a GitHub-oldalra és a hibabejelentéshez.
 - **Probléma lezárása** (kézi megoldottnak jelölés, megjegyzéssel vagy anélkül) azoknál a problémáknál, ahol a trigger ezt engedélyezi.
 - **Elnémítás** 1, 4 vagy 24 órára: a probléma a Zabbix saját elnyomását használja, ezért a szerveren is elnyomottá válik, majd a határidő után magától visszatér (és újra értesít).
 - **„Szerver nem elérhető" értesítés**: ha egy szerver lekérdezése 3 egymást követő alkalommal sikertelen (időtúllépés, hibás jelszó, TLS-hiba stb.), az app értesít az okkal, majd az értesítés eltűnik, amint a szerver újra válaszol. Ha magának a telefonnak nincs hálózata, nem jelez.
@@ -43,14 +47,14 @@ Kotlin + Jetpack Compose (Material 3), `minSdk 26` (Android 8.0), `targetSdk 35`
 | **Problémák** | Aktív, nyugtázatlan problémák. Koppintás: grafikon. Balra húzás: nyugtázás megjegyzés nélkül. Jobbra húzás: e-mail küldése. A kártyán külön gomb a megjegyzéses nyugtázáshoz, és ha a trigger engedi, a **Lezárás** gomb. |
 | **Triggerek** | Az összes engedélyezett trigger, keresés, szűrők és csoportosítás. Koppintás: grafikon. |
 | **Szerverek** | Szerverek hozzáadása és törlése. A színes körre koppintva a szerver színe váltható. |
-| **Beállítások** | Értesítések be/ki, 0–24 vagy munkaidő (óra:perc pontossággal), minimum súlyosság, lekérdezési időköz, az e-mail küldés módja (alapból a Zabbix szerveren át). |
+| **Beállítások** | Értesítések be/ki, 0–24 vagy munkaidő (óra:perc pontossággal), minimum súlyosság, lekérdezési időköz, az e-mail küldés módja (alapból a Zabbix szerveren át). Megjelenés (téma), HTTP engedélyezése VPN-en belül, Névjegy. |
 
 ## Követelmények
 
 **Az alkalmazáshoz**
 
 - Android 8.0 (API 26) vagy újabb eszköz.
-- A Zabbix szerver webes felülete (`api_jsonrpc.php`) HTTPS-en elérhető legyen a telefonról. Sima HTTP-t az app nem enged (`usesCleartextTraffic=false`).
+- A Zabbix szerver webes felülete (`api_jsonrpc.php`) HTTPS-en elérhető legyen a telefonról. Sima HTTP-t az app csak akkor használ, ha a telefonon aktív VPN van, és a szerver címe a VPN-en át érhető el (lásd *HTTP VPN-en belül*).
 - A Zabbix felhasználónak joga legyen a megfigyelt hosztokat olvasni, a nyugtázáshoz pedig a problémát frissíteni. A lezáráshoz a szerepkörben engedélyezni kell a **Close problems**, az elnémításhoz a **Suppress problems** műveletet (az **Acknowledge problems** a nyugtázáshoz kell).
 
 **Zabbix verziók**
@@ -97,7 +101,7 @@ Ha a `gradle wrapper` parancsot lefuttattad, érdemes a keletkezett `gradlew`, `
 ## Első használat
 
 1. Indítsd el az appot, és engedélyezd az értesítéseket.
-2. **Szerverek** fül → `+` → add meg a nevet, a hostnevet vagy URL-t (pl. `zabbix.pelda.hu`), a felhasználónevet és a jelszót. Az app `https://`-t tesz elé, ha nem adtad meg.
+2. **Szerverek** fül → `+` → add meg a nevet, a hostnevet vagy URL-t (pl. `zabbix.pelda.hu`), a felhasználónevet és a jelszót. Az app `https://`-t tesz elé, ha nem adtad meg. Sima HTTP-hez írd ki az URL elejét (`http://...`).
 3. A **Problémák** fülön megjelennek az aktív problémák. Az értesítések a **Beállítások** fülön szabályozhatók.
 
 Az első lekérdezéskor már meglévő problémák nem küldenek értesítést, csak az utána keletkezők. A munkaidőn kívül keletkezett, még nyugtázatlan problémákról a munkaidő kezdetén kapsz értesítést.
@@ -192,7 +196,7 @@ A lista és az értesítések ugyanazt a szűrést használják, szerverenként 
 ## Biztonság
 
 - A szerver adatai és jelszavai az `EncryptedSharedPreferences`-ben vannak (AES-256-GCM / AES-256-SIV, Android Keystore). A biztonsági mentés ki van kapcsolva (`allowBackup=false`).
-- Az app csak HTTPS-t használ.
+- Az app alapból HTTPS-t használ. Sima HTTP csak aktív VPN-en belül működik: az app ellenőrzi, hogy van-e VPN, és hogy a szerver címe a VPN útvonalai közé esik-e (a bejelentkezési adatok így is az alagútban titkosítva utaznak). A HTTP és HTTPS közötti átirányítást az app nem követi. A funkció a Beállításokban kikapcsolható.
 - A Zabbix szkriptmódban a címzett címét az app és a Zabbix reguláris kifejezése is ellenőrzi, hogy parancs ne kerülhessen a szerveren futó szkriptbe.
 - Ne commitolj a tárolóba hitelesítő adatot, `local.properties` fájlt vagy kulcstárat (a `.gitignore` ezeket kizárja).
 - Az app saját (self-signed) tanúsítványt nem fogad el, érvényes tanúsítvány kell.
@@ -250,6 +254,8 @@ A lista és az értesítések ugyanazt a szűrést használják, szerverenként 
 | Nincs **Lezárás** gomb egy problémánál | A trigger beállításainál (**Data collection → Hosts → Triggers**) kapcsold be az **Allow manual close** jelölőnégyzetet. Az app csak a frissítés után látja a változást. |
 | `...engedélyezni kell a problémák lezárását` | A Zabbix felhasználó szerepkörében kapcsold be a **Close problems** műveletet. |
 | `...engedélyezni kell a problémák elnyomását` | A Zabbix felhasználó szerepkörében kapcsold be a **Suppress problems** műveletet. |
+| `Sima HTTP csak aktív VPN-kapcsolaton belül engedélyezett...` | `http://` címet adtál meg, de nincs aktív VPN, vagy a szerver címe nem a VPN-en át érhető el (pl. a WireGuard `AllowedIPs` nem tartalmazza). Csatlakozz a VPN-hez, vagy használj HTTPS-t. |
+| `HTTP 301/302/308: átirányítás` | A szerver átirányít egy másik címre (gyakran HTTP-ről HTTPS-re). Add meg az app szerverbeállításában a végleges címet. |
 | `A ... szkript hatóköre nem "Manual event action"` | A globális szkript Scope mezőjét állítsd **Manual event action**-re. |
 | `...engedélyezni kell a szkriptek futtatását` | A Zabbix felhasználó szerepkörében kapcsold be az **Execute scripts** műveletet. |
 | Nem található a `ZbxMobile e-mail` szkript | Hozd létre a szkriptet (lásd fent), vagy írd át a nevét a Beállításokban. |

@@ -14,7 +14,7 @@ val PALETTE = longArrayOf(0xFF43A047, 0xFF1E88E5, 0xFFFB8C00, 0xFF8E24AA, 0xFF00
 
 data class Server(
     val id: String, val name: String, val url: String, val user: String, val password: String,
-    val color: Int = 0, val smtpPass: String = ""
+    val color: Int = 0, val smtpPass: String = "", val enabled: Boolean = true
 )
 
 data class Problem(
@@ -89,7 +89,8 @@ class ServerStore(ctx: Context) {
         return (0 until arr.length()).map {
             val o = arr.getJSONObject(it)
             Server(o.getString("id"), o.getString("name"), o.getString("url"), o.getString("user"),
-                o.getString("password"), o.optInt("color", it % PALETTE.size), o.optString("smtpPass", ""))
+                o.getString("password"), o.optInt("color", it % PALETTE.size), o.optString("smtpPass", ""),
+                o.optBoolean("enabled", true))
         }
     }
 
@@ -98,7 +99,7 @@ class ServerStore(ctx: Context) {
         list.forEach {
             arr.put(JSONObject().put("id", it.id).put("name", it.name).put("url", it.url)
                 .put("user", it.user).put("password", it.password).put("color", it.color)
-                .put("smtpPass", it.smtpPass))
+                .put("smtpPass", it.smtpPass).put("enabled", it.enabled))
         }
         sp.edit().putString("servers", arr.toString()).apply()
     }
@@ -111,6 +112,7 @@ class ServerStore(ctx: Context) {
 
     fun setColor(id: String, color: Int) = save(all().map { if (it.id == id) it.copy(color = color) else it })
     fun setSmtpPass(id: String, pass: String) = save(all().map { if (it.id == id) it.copy(smtpPass = pass) else it })
+    fun setEnabled(id: String, on: Boolean) = save(all().map { if (it.id == id) it.copy(enabled = on) else it })
     fun remove(id: String) = save(all().filter { it.id != id })
     fun find(id: String) = all().firstOrNull { it.id == id }
 }
@@ -129,6 +131,10 @@ class Prefs(ctx: Context) {
         set(v) = sp.edit().putString("mailscript", v).apply()
     /** 0 = SMTP az appból (tartalék), 1 = Zabbix globális szkript: a levelet a Zabbix szerver küldi (alapértelmezett) */
     var mailMode: Int get() = sp.getInt("mailmode", 1); set(v) = sp.edit().putInt("mailmode", v).apply()
+    /** Megjelenés: 0 = rendszer, 1 = világos, 2 = sötét */
+    var theme: Int get() = sp.getInt("theme", 0); set(v) = sp.edit().putInt("theme", v).apply()
+    /** Sima HTTP engedélyezése, ha a szerver a VPN-en át érhető el */
+    var httpOverVpn: Boolean get() = sp.getBoolean("httpvpn", true); set(v) = sp.edit().putBoolean("httpvpn", v).apply()
 
     fun inWindow(): Boolean {
         if (mode == 0) return true

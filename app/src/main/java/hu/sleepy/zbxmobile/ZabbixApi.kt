@@ -1,5 +1,6 @@
 package hu.sleepy.zbxmobile
 
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -13,19 +14,35 @@ class ZbxException(msg: String, val auth: Boolean = false) : Exception(msg)
 
 object ZabbixApi {
     private val client = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build()
+        .connectTimeout(15, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS)
+        .followSslRedirects(false) // HTTP és HTTPS közötti átirányítást nem követünk (visszaminősítés ellen)
+        .build()
 
     private class Sess(val token: String, val bearer: Boolean)
     private val sessions = ConcurrentHashMap<String, Sess>()
 
+    /** Sima HTTP csak akkor, ha be van kapcsolva a beállítás, és a szerver a VPN-en át érhető el. */
+    private fun checkTransport(url: String) {
+        val u = url.toHttpUrl()
+        if (u.isHttps) return
+        val ctx = ZbxApp.instance
+        if (!Prefs(ctx).httpOverVpn)
+            throw ZbxException("Sima HTTP kapcsolat nem engedélyezett. Használj HTTPS-t, vagy kapcsold be a Beállítások → Kapcsolat alatt a HTTP-t VPN-en belül.")
+        if (!Net.vpnCovers(ctx, u.host))
+            throw ZbxException("Sima HTTP csak aktív VPN-kapcsolaton belül engedélyezett, és a(z) ${u.host} címnek a VPN-en át kell elérhetőnek lennie. Csatlakozz a VPN-hez, vagy használj HTTPS-t.")
+    }
+
     private fun rpc(base: String, method: String, params: Any, s: Sess?): Any {
         val body = JSONObject().put("jsonrpc", "2.0").put("method", method).put("params", params).put("id", 1)
         if (s != null && !s.bearer) body.put("auth", s.token)
-        val rb = Request.Builder().url(base.trimEnd('/') + "/api_jsonrpc.php")
+        val url = base.trimEnd('/') + "/api_jsonrpc.php"
+        checkTransport(url)
+        val rb = Request.Builder().url(url)
             .post(body.toString().toRequestBody("application/json-rpc".toMediaType()))
         if (s != null && s.bearer) rb.header("Authorization", "Bearer ${s.token}")
         client.newCall(rb.build()).execute().use { r ->
             val txt = r.body?.string().orEmpty()
+            if (r.isRedirect) throw ZbxException("HTTP ${r.code}: átirányítás (${r.header("Location").orEmpty()}). Add meg a végleges címet; a HTTP és HTTPS közötti átirányítást az app biztonsági okból nem követi.")
             if (!r.isSuccessful) throw ZbxException("HTTP ${r.code}")
             val j = try { JSONObject(txt) } catch (e: Exception) { throw ZbxException("Érvénytelen válasz (nem Zabbix API?)") }
             if (j.has("error")) {

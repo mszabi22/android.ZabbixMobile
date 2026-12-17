@@ -100,6 +100,13 @@ object Poller {
         return r.take(120)
     }
 
+    /** Inaktívvá tett szerver állapotának törlése: visszakapcsoláskor az első lekérdezés csendes lesz. */
+    fun forget(ctx: Context, server: Server) {
+        ctx.getSharedPreferences("seen", Context.MODE_PRIVATE).edit().remove("seen_" + server.id).apply()
+        health(ctx).edit().remove("fail_" + server.id).remove("down_" + server.id).apply()
+        Notifier.cancelDown(ctx, server)
+    }
+
     private fun markUp(ctx: Context, server: Server) {
         val h = health(ctx)
         val fk = "fail_" + server.id
@@ -124,7 +131,7 @@ object Poller {
         val prefs = Prefs(ctx)
         val inWin = prefs.inWindow()
         val sp = ctx.getSharedPreferences("seen", Context.MODE_PRIVATE)
-        for (server in ServerStore(ctx).all()) {
+        for (server in ServerStore(ctx).all().filter { it.enabled }) {
             val probs = try {
                 ZabbixApi.problems(server).also { markUp(ctx, server) }
             } catch (e: Exception) {

@@ -24,10 +24,12 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -40,6 +42,9 @@ import java.util.Date
 import java.util.Locale
 import javax.mail.AuthenticationFailedException
 
+/** A projekt GitHub-oldala (Névjegy). */
+const val REPO_URL = "https://github.com/mszabi22/android.ZabbixMobile"
+
 fun serverColor(i: Int) = Color(PALETTE[i.coerceIn(0, PALETTE.size - 1)])
 
 fun sevColor(s: Int) = when (s) {
@@ -51,6 +56,7 @@ class MainVm(app: Application) : AndroidViewModel(app) {
     val store = ServerStore(app)
     val prefs = Prefs(app)
     var servers by mutableStateOf(store.all())
+    var themeMode by mutableIntStateOf(prefs.theme)
     var problems by mutableStateOf(listOf<Problem>())
     var loading by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
@@ -79,7 +85,7 @@ class MainVm(app: Application) : AndroidViewModel(app) {
             loading = true
             val errs = mutableListOf<String>()
             val res = withContext(Dispatchers.IO) {
-                servers.map { s -> async { runCatching { ZabbixApi.problems(s) }.also { r ->
+                servers.filter { it.enabled }.map { s -> async { runCatching { ZabbixApi.problems(s) }.also { r ->
                     r.exceptionOrNull()?.let { errs.add("${s.name}: ${it.message}") } } } }
                     .awaitAll().flatMap { it.getOrDefault(emptyList()) }
             }
@@ -95,7 +101,7 @@ class MainVm(app: Application) : AndroidViewModel(app) {
             tLoading = true
             val errs = mutableListOf<String>()
             val res = withContext(Dispatchers.IO) {
-                servers.map { s -> async { runCatching { ZabbixApi.triggers(s) }.also { r ->
+                servers.filter { it.enabled }.map { s -> async { runCatching { ZabbixApi.triggers(s) }.also { r ->
                     r.exceptionOrNull()?.let { errs.add("${s.name}: ${it.message}") } } } }
                     .awaitAll().flatMap { it.getOrDefault(emptyList()) }
             }
@@ -171,6 +177,21 @@ class MainVm(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun setTheme(mode: Int) { themeMode = mode; prefs.theme = mode }
+
+    /** Szerver aktív/inaktív állapota: az inaktívat az app nem kérdezi le, és nem is értesít róla. */
+    fun setServerEnabled(id: String, on: Boolean) {
+        store.setEnabled(id, on); servers = store.all()
+        if (!on) {
+            problems = problems.filter { it.serverId != id }
+            triggers = triggers.filter { it.serverId != id }
+            if (tServer == id) tServer = null
+            servers.firstOrNull { it.id == id }?.let { Poller.forget(getApplication(), it) }
+        } else {
+            refresh(); refreshTriggers()
+        }
+    }
+
     fun removeServer(id: String) {
         store.remove(id); servers = store.all()
         if (tServer == id) tServer = null
@@ -210,7 +231,10 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Notifier.ensureChannels(this)
-        setContent { MaterialTheme { App() } }
+        setContent {
+            val vm: MainVm = viewModel()
+            ZbxTheme(vm.themeMode) { App(vm) }
+        }
     }
 }
 
@@ -365,7 +389,7 @@ fun ServersScreen(vm: MainVm) {
     Box(Modifier.fillMaxSize()) {
         LazyColumn(contentPadding = PaddingValues(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(vm.servers, key = { it.id }) { s ->
-                Card(Modifier.fillMaxWidth()) {
+                Card(Modifier.fillMaxWidth().alpha(if (s.enabled) 1f else 0.65f)) {
                     Row(Modifier.height(IntrinsicSize.Min)) {
                         Box(Modifier.width(8.dp).fillMaxHeight().background(serverColor(s.color)))
                         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -374,6 +398,12 @@ fun ServersScreen(vm: MainVm) {
                                 Text(s.url, style = MaterialTheme.typography.bodySmall)
                                 Text("Felhasználó: ${s.user}", style = MaterialTheme.typography.bodySmall)
                                 Text("Szín: koppints a körre a váltáshoz", style = MaterialTheme.typography.labelSmall)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Switch(s.enabled, { vm.setServerEnabled(s.id, it) })
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(if (s.enabled) "Aktív" else "Inaktív: nem kérdezi le az app",
+                                        style = MaterialTheme.typography.labelMedium)
+                                }
                             }
                             Box(Modifier.size(32.dp).clip(CircleShape).background(serverColor(s.color))
                                 .clickable { vm.cycleColor(s.id) })
@@ -400,6 +430,8 @@ fun ServersScreen(vm: MainVm) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     OutlinedTextField(name, { name = it }, label = { Text("Név") }, singleLine = true)
                     OutlinedTextField(url, { url = it }, label = { Text("Hostnév / URL (pl. zabbix.pelda.hu)") }, singleLine = true)
+                    Text("Sima HTTP-hez írd ki az URL elejét (http://...); ez csak aktív VPN-en belül működik.",
+                        style = MaterialTheme.typography.bodySmall)
                     OutlinedTextField(user, { user = it }, label = { Text("Felhasználónév") }, singleLine = true)
                     OutlinedTextField(pass, { pass = it }, label = { Text("Jelszó") }, singleLine = true,
                         visualTransformation = PasswordVisualTransformation())
@@ -432,6 +464,8 @@ fun SettingsScreen(vm: MainVm) {
     var iv by remember { mutableFloatStateOf(p.intervalSec.toFloat()) }
     var script by remember { mutableStateOf(p.mailScript) }
     var mmode by remember { mutableIntStateOf(p.mailMode) }
+    var httpVpn by remember { mutableStateOf(p.httpOverVpn) }
+    var showAbout by remember { mutableStateOf(false) }
     Column(Modifier.padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Értesítések", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
@@ -483,7 +517,56 @@ fun SettingsScreen(vm: MainVm) {
             Text("A telefon közvetlenül az SMTP szerverhez kapcsolódik, a szervert, portot, titkosítást és feladót a Zabbix E-mail " +
                 "médiatípusából veszi; a jelszót az első küldéskor egyszer kell megadni.", style = MaterialTheme.typography.bodySmall)
         }
+        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+        Text("Megjelenés", style = MaterialTheme.typography.titleSmall)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("Rendszer", "Világos", "Sötét").forEachIndexed { i, label ->
+                FilterChip(vm.themeMode == i, { vm.setTheme(i) }, { Text(label) })
+            }
+        }
+        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("HTTP engedélyezése VPN-en belül", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+            Switch(httpVpn, { httpVpn = it; p.httpOverVpn = it })
+        }
+        Text("Ha egy szerver címe http://-vel kezdődik, az app csak akkor csatlakozik hozzá, ha a telefonon aktív VPN van, " +
+            "és a szerver címe a VPN-en át érhető el, így az adatok a VPN-alagútban titkosítva utaznak. " +
+            "HTTPS címeknél nincs korlátozás.", style = MaterialTheme.typography.bodySmall)
+        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+        OutlinedButton({ showAbout = true }) {
+            Icon(Icons.Default.Info, null)
+            Spacer(Modifier.width(8.dp))
+            Text("Névjegy")
+        }
     }
+    if (showAbout) AboutDialog { showAbout = false }
+}
+
+@Composable
+fun AboutDialog(onClose: () -> Unit) {
+    val ctx = LocalContext.current
+    val uri = LocalUriHandler.current
+    val ver = remember {
+        runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "?"
+    }
+    AlertDialog(onDismissRequest = onClose,
+        title = { Text("Zabbix Mobile") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Verzió: $ver", style = MaterialTheme.typography.bodyMedium)
+                Text("Egyszerű, gyors Android kliens a Zabbixhoz: több szerver problémái és triggerei egy helyen, " +
+                    "grafikonok, nyugtázás, lezárás, elnémítás és háttérértesítések. Nincs telemetria, reklám és " +
+                    "Google-szolgáltatás: az app kizárólag az általad megadott Zabbix szerverekkel kommunikál.",
+                    style = MaterialTheme.typography.bodySmall)
+                Text("Készítette: mszabi22", style = MaterialTheme.typography.bodySmall)
+                Text("Licenc: MIT", style = MaterialTheme.typography.bodySmall)
+                Text("Nem hivatalos projekt: a Zabbix a Zabbix SIA védjegye, az alkalmazás nem áll kapcsolatban a Zabbix SIA-val.",
+                    style = MaterialTheme.typography.bodySmall)
+                TextButton({ runCatching { uri.openUri(REPO_URL) } }) { Text("Forráskód a GitHubon") }
+                TextButton({ runCatching { uri.openUri("$REPO_URL/issues") } }) { Text("Hibabejelentés") }
+            }
+        },
+        confirmButton = { TextButton(onClose) { Text("Bezár") } })
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
