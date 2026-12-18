@@ -112,6 +112,11 @@ class ServerStore(ctx: Context) {
 
     fun setColor(id: String, color: Int) = save(all().map { if (it.id == id) it.copy(color = color) else it })
     fun setSmtpPass(id: String, pass: String) = save(all().map { if (it.id == id) it.copy(smtpPass = pass) else it })
+    /** Importált szerver mentése a megadott jelszóval (a szín és az aktív állapot az exportfájlból jön). */
+    fun addImported(n: ImportedServer, pass: String) {
+        save(all() + Server(UUID.randomUUID().toString(), n.name, n.url, n.user, pass,
+            n.color.coerceIn(0, PALETTE.size - 1), "", n.enabled))
+    }
     fun setEnabled(id: String, on: Boolean) = save(all().map { if (it.id == id) it.copy(enabled = on) else it })
     fun remove(id: String) = save(all().filter { it.id != id })
     fun find(id: String) = all().firstOrNull { it.id == id }

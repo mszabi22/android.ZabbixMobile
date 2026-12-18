@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Application
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -57,6 +58,9 @@ class MainVm(app: Application) : AndroidViewModel(app) {
     val prefs = Prefs(app)
     var servers by mutableStateOf(store.all())
     var themeMode by mutableIntStateOf(prefs.theme)
+    var settingsRev by mutableIntStateOf(0)
+    var transferMsg by mutableStateOf<String?>(null)
+    var pendingImport by mutableStateOf(listOf<ImportedServer>())
     var problems by mutableStateOf(listOf<Problem>())
     var loading by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
@@ -177,6 +181,70 @@ class MainVm(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun exportTo(uri: Uri) {
+        viewModelScope.launch {
+            val app = getApplication<Application>()
+            val r = withContext(Dispatchers.IO) {
+                runCatching {
+                    val text = Transfer.export(app, servers)
+                    val out = app.contentResolver.openOutputStream(uri, "wt") ?: error("A fájl nem írható")
+                    out.use { it.write(text.toByteArray(Charsets.UTF_8)) }
+                }
+            }
+            transferMsg = if (r.isSuccess) "A beállítások és a szerverlista exportálva. A fájl jelszót nem tartalmaz."
+            else "Az exportálás nem sikerült: ${r.exceptionOrNull()?.message}"
+        }
+    }
+
+    fun importFrom(uri: Uri) {
+        viewModelScope.launch {
+            val app = getApplication<Application>()
+            val r = withContext(Dispatchers.IO) {
+                runCatching {
+                    val bytes = app.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("A fájl nem olvasható")
+                    require(bytes.size <= 1_000_000) { "A fájl túl nagy" }
+                    Transfer.parse(bytes.toString(Charsets.UTF_8))
+                }
+            }
+            if (r.isFailure) {
+                transferMsg = "Az importálás nem sikerült: ${r.exceptionOrNull()?.message}"
+                return@launch
+            }
+            val data = r.getOrThrow()
+            data.settings?.let { Transfer.applySettings(prefs, it) }
+            themeMode = prefs.theme
+            settingsRev++
+            if (prefs.enabled) startSvc(app) else app.stopService(Intent(app, MonitorService::class.java))
+            val (dups, fresh) = data.servers.partition { n ->
+                servers.any { it.user == n.user && it.url.trimEnd('/').equals(n.url.trimEnd('/'), true) }
+            }
+            pendingImport = fresh
+            transferMsg = buildString {
+                append("A beállítások importálva.")
+                if (fresh.isNotEmpty()) append(" ${fresh.size} új szerver van a fájlban: a következő ablakokban add meg a jelszavukat.")
+                if (dups.isNotEmpty()) append(" ${dups.size} szerver már szerepelt, ezeket kihagytam.")
+                if (fresh.isEmpty() && dups.isEmpty()) append(" A fájl nem tartalmazott szervert.")
+            }
+        }
+    }
+
+    /** Importált szerver mentése a megadott jelszóval; verify = true esetén előbb kapcsolatot tesztel. */
+    fun importServer(n: ImportedServer, pass: String, verify: Boolean, done: (String?) -> Unit) {
+        viewModelScope.launch {
+            val err: Throwable? = if (verify) withContext(Dispatchers.IO) {
+                runCatching { ZabbixApi.test(Server("test", n.name, n.url, n.user, pass)) }.exceptionOrNull()
+            } else null
+            if (err == null) {
+                store.addImported(n, pass); servers = store.all()
+                pendingImport = pendingImport.filter { it !== n }
+                done(null)
+                if (n.enabled) { refresh(); startSvc(getApplication()) }
+            } else done(err.message ?: "Ismeretlen hiba")
+        }
+    }
+
+    fun skipImport(n: ImportedServer) { pendingImport = pendingImport.filter { it !== n } }
+
     fun setTheme(mode: Int) { themeMode = mode; prefs.theme = mode }
 
     /** Szerver aktív/inaktív állapota: az inaktívat az app nem kérdezi le, és nem is értesít róla. */
@@ -259,7 +327,8 @@ fun App(vm: MainVm = viewModel()) {
         }
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
-            when (tab) { 0 -> ProblemsScreen(vm); 1 -> TriggersScreen(vm); 2 -> ServersScreen(vm); else -> SettingsScreen(vm) }
+            when (tab) { 0 -> ProblemsScreen(vm); 1 -> TriggersScreen(vm); 2 -> ServersScreen(vm); else -> key(vm.settingsRev) { SettingsScreen(vm) } }
+            TransferDialogs(vm)
         }
     }
 }
@@ -322,7 +391,8 @@ fun ProblemsScreen(vm: MainVm) {
                         }
                     ) {
                         Card(onClick = { detail = p },
-                            colors = CardDefaults.cardColors(containerColor = sevColor(p.severity).copy(alpha = 0.25f).compositeOver(Color.White))) {
+                            colors = CardDefaults.cardColors(containerColor = sevCardColor(p.severity),
+                                contentColor = MaterialTheme.colorScheme.onSurface)) {
                             Row(Modifier.height(IntrinsicSize.Min)) {
                                 Box(Modifier.width(8.dp).fillMaxHeight().background(serverColor(p.color)))
                                 Column(Modifier.padding(12.dp).fillMaxWidth()) {
@@ -353,7 +423,7 @@ fun ProblemsScreen(vm: MainVm) {
                     Text(p.name, style = MaterialTheme.typography.bodyMedium)
                     Text("A probléma a megadott ideig el lesz rejtve (a Zabbixban is elnyomottá válik), utána magától visszatér.",
                         style = MaterialTheme.typography.bodySmall)
-                    listOf(1 to "1 óra", 4 to "4 óra", 24 to "24 óra").forEach { (h, label) ->
+                    listOf(1 to "1 óra", 4 to "4 óra", 24 to "24 óra", 336 to "14 nap").forEach { (h, label) ->
                         TextButton({ vm.snooze(p, h); snoozeTarget = null }) { Text(label) }
                     }
                 }
@@ -466,6 +536,12 @@ fun SettingsScreen(vm: MainVm) {
     var mmode by remember { mutableIntStateOf(p.mailMode) }
     var httpVpn by remember { mutableStateOf(p.httpOverVpn) }
     var showAbout by remember { mutableStateOf(false) }
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) vm.exportTo(uri)
+    }
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) vm.importFrom(uri)
+    }
     Column(Modifier.padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Értesítések", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
@@ -533,6 +609,15 @@ fun SettingsScreen(vm: MainVm) {
             "és a szerver címe a VPN-en át érhető el, így az adatok a VPN-alagútban titkosítva utaznak. " +
             "HTTPS címeknél nincs korlátozás.", style = MaterialTheme.typography.bodySmall)
         HorizontalDivider(Modifier.padding(vertical = 8.dp))
+        Text("Beállítások mentése", style = MaterialTheme.typography.titleSmall)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton({ exportLauncher.launch("zabbix-mobile-beallitasok.json") }) { Text("Exportálás") }
+            OutlinedButton({ importLauncher.launch(arrayOf("*/*")) }) { Text("Importálás") }
+        }
+        Text("A fájl a beállításokat és a szerverek nevét, címét, felhasználónevét tartalmazza, jelszót nem. " +
+            "Importáláskor minden új szerver jelszavát újra meg kell adni. A fájlt kezeld bizalmasan.",
+            style = MaterialTheme.typography.bodySmall)
+        HorizontalDivider(Modifier.padding(vertical = 8.dp))
         OutlinedButton({ showAbout = true }) {
             Icon(Icons.Default.Info, null)
             Spacer(Modifier.width(8.dp))
@@ -540,6 +625,39 @@ fun SettingsScreen(vm: MainVm) {
         }
     }
     if (showAbout) AboutDialog { showAbout = false }
+}
+
+@Composable
+fun TransferDialogs(vm: MainVm) {
+    vm.transferMsg?.let { m ->
+        AlertDialog(onDismissRequest = { vm.transferMsg = null },
+            title = { Text("Export / import") },
+            text = { Text(m) },
+            confirmButton = { TextButton({ vm.transferMsg = null }) { Text("Rendben") } })
+    }
+    if (vm.transferMsg == null) vm.pendingImport.firstOrNull()?.let { n ->
+        var pass by remember(n) { mutableStateOf("") }
+        var err by remember(n) { mutableStateOf<String?>(null) }
+        var busy by remember(n) { mutableStateOf(false) }
+        AlertDialog(onDismissRequest = {},
+            title = { Text("Jelszó megadása (${vm.pendingImport.size} szerver vár)") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("${n.name}\n${n.user} @ ${n.url}", style = MaterialTheme.typography.bodyMedium)
+                    OutlinedTextField(pass, { pass = it }, label = { Text("Jelszó") }, singleLine = true,
+                        visualTransformation = PasswordVisualTransformation())
+                    err?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                    if (err != null) TextButton({ vm.importServer(n, pass, false) { } }, enabled = pass.isNotEmpty()) {
+                        Text("Mentés ellenőrzés nélkül")
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton({ busy = true; err = null; vm.importServer(n, pass, true) { e -> busy = false; err = e } },
+                    enabled = pass.isNotEmpty() && !busy) { Text(if (busy) "Ellenőrzés..." else "Mentés") }
+            },
+            dismissButton = { TextButton({ vm.skipImport(n) }) { Text("Kihagyás") } })
+    }
 }
 
 @Composable

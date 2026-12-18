@@ -28,10 +28,11 @@ Kotlin + Jetpack Compose (Material 3), `minSdk 26` (Android 8.0), `targetSdk 35`
 - **Nyugtázás** az appból és közvetlenül az értesítésből is, megjegyzéssel vagy anélkül.
 - **Szerverek ki/be kapcsolása**: a Szerverek fülön minden szerver mellett csúszka van. Az inaktív szervert az app nem kérdezi le, nem értesít róla, és nem zavarja a listákat, a beállításai viszont megmaradnak.
 - **HTTP VPN-en belül**: ha a szerver címe `http://`-vel kezdődik, az app csak akkor csatlakozik, ha a telefonon aktív a VPN, és a szerver címe a VPN útvonalai között szerepel. Ezt a Beállítások → *HTTP engedélyezése VPN-en belül* kapcsolóval lehet tiltani.
+- **Beállítások exportja és importja** fájlba (JSON): a beállítások és a szerverlista (név, cím, felhasználónév, szín, aktív állapot) kerül bele, **jelszó nem**. Importáláskor az app minden új szerver jelszavát újra bekéri, és mentés előtt ki is próbálja a kapcsolatot (ellenőrzés nélkül is menthető, pl. ha éppen nincs VPN). A fájlban szereplő, már felvett szerverek kimaradnak.
 - **Témaválasztás**: Rendszer, Világos vagy Sötét. A sötét téma alapszíne a `#2c3d57`.
 - **Névjegy** a Beállítások alján: verzió, licenc, link a GitHub-oldalra és a hibabejelentéshez.
 - **Probléma lezárása** (kézi megoldottnak jelölés, megjegyzéssel vagy anélkül) azoknál a problémáknál, ahol a trigger ezt engedélyezi.
-- **Elnémítás** 1, 4 vagy 24 órára: a probléma a Zabbix saját elnyomását használja, ezért a szerveren is elnyomottá válik, majd a határidő után magától visszatér (és újra értesít).
+- **Elnémítás** 1, 4, 24 órára vagy 14 napra: a probléma a Zabbix saját elnyomását használja, ezért a szerveren is elnyomottá válik, majd a határidő után magától visszatér (és újra értesít).
 - **„Szerver nem elérhető" értesítés**: ha egy szerver lekérdezése 3 egymást követő alkalommal sikertelen (időtúllépés, hibás jelszó, TLS-hiba stb.), az app értesít az okkal, majd az értesítés eltűnik, amint a szerver újra válaszol. Ha magának a telefonnak nincs hálózata, nem jelez.
 - A problémák **korát** is mutatja a kártya („2 órája", „3 napja"), a pontos időpont mellett.
 - **Problémák lista** az összes szerverről, súlyosság szerint színezve; a kártyák bal szélén **szerverenként eltérő színű csík** jelzi a forrást.
@@ -47,7 +48,7 @@ Kotlin + Jetpack Compose (Material 3), `minSdk 26` (Android 8.0), `targetSdk 35`
 | **Problémák** | Aktív, nyugtázatlan problémák. Koppintás: grafikon. Balra húzás: nyugtázás megjegyzés nélkül. Jobbra húzás: e-mail küldése. A kártyán külön gomb a megjegyzéses nyugtázáshoz, és ha a trigger engedi, a **Lezárás** gomb. |
 | **Triggerek** | Az összes engedélyezett trigger, keresés, szűrők és csoportosítás. Koppintás: grafikon. |
 | **Szerverek** | Szerverek hozzáadása és törlése. A színes körre koppintva a szerver színe váltható. |
-| **Beállítások** | Értesítések be/ki, 0–24 vagy munkaidő (óra:perc pontossággal), minimum súlyosság, lekérdezési időköz, az e-mail küldés módja (alapból a Zabbix szerveren át). Megjelenés (téma), HTTP engedélyezése VPN-en belül, Névjegy. |
+| **Beállítások** | Értesítések be/ki, 0–24 vagy munkaidő (óra:perc pontossággal), minimum súlyosság, lekérdezési időköz, az e-mail küldés módja (alapból a Zabbix szerveren át). Megjelenés (téma), HTTP engedélyezése VPN-en belül, Névjegy. Beállítások exportja/importja. |
 
 ## Követelmények
 

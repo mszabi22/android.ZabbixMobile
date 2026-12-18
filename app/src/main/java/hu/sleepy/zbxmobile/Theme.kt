@@ -10,6 +10,8 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
@@ -18,7 +20,7 @@ import androidx.core.view.WindowCompat
 val ZbxBlue = Color(0xFF2C3D57)
 
 private val DarkScheme = darkColorScheme(
-    primary = Color(0xFFA8C7FA), onPrimary = Color(0xFF0B2447),
+    primary = Color(0xFFBBD3FF), onPrimary = Color(0xFF0B2447),
     primaryContainer = Color(0xFF3D5A85), onPrimaryContainer = Color(0xFFD6E3FF),
     secondary = Color(0xFFB8C8E0), onSecondary = Color(0xFF223148),
     secondaryContainer = Color(0xFF455B7C), onSecondaryContainer = Color(0xFFD8E4F5),
@@ -72,4 +74,16 @@ fun ZbxTheme(mode: Int, content: @Composable () -> Unit) {
         }
     }
     MaterialTheme(colorScheme = scheme, content = content)
+}
+
+/** Sötét-e az aktuális felület (a témaválasztástól függetlenül, a tényleges háttér alapján). */
+@Composable
+fun isDarkUi(): Boolean = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+
+/** Súlyosság szerint árnyalt kártyaháttér, mindkét témában olvasható szöveggel. */
+@Composable
+fun sevCardColor(severity: Int): Color {
+    val surface = MaterialTheme.colorScheme.surface
+    return if (isDarkUi()) sevColor(severity).copy(alpha = 0.2f).compositeOver(surface)
+    else sevColor(severity).copy(alpha = 0.25f).compositeOver(Color.White)
 }

@@ -99,7 +99,7 @@ fun TriggersScreen(vm: MainVm) {
                         detail = Problem(t.serverId, t.serverName, "t" + t.triggerId, t.name, t.priority,
                             if (bad) t.lastchange else 0L, false, t.host, t.color, t.triggerId)
                     }, colors = if (bad) CardDefaults.cardColors(
-                        containerColor = sevColor(t.priority).copy(alpha = 0.25f).compositeOver(Color.White))
+                        containerColor = sevCardColor(t.priority), contentColor = MaterialTheme.colorScheme.onSurface)
                     else CardDefaults.cardColors()) {
                         Row(Modifier.height(IntrinsicSize.Min)) {
                             Box(Modifier.width(8.dp).fillMaxHeight().background(hostColor(t.host)))
@@ -112,7 +112,8 @@ fun TriggersScreen(vm: MainVm) {
                                 }
                                 Text("${if (bad) "PROBLÉMA" else "OK"} · ${SEVERITIES[t.priority.coerceIn(0, 5)]} · ${ago(t.lastchange)} (${fmt.format(Date(t.lastchange * 1000))})",
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = if (bad) Color(0xFFC62828) else Color(0xFF2E7D32))
+                                    color = if (isDarkUi()) (if (bad) Color(0xFFFF8A80) else Color(0xFF81C784))
+                                        else (if (bad) Color(0xFFC62828) else Color(0xFF2E7D32)))
                                 t.items.take(3).forEach {
                                     Text("${it.name}: ${itemDisplay(it)}", style = MaterialTheme.typography.bodySmall)
                                 }

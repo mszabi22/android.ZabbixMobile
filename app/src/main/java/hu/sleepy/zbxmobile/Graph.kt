@@ -20,6 +20,7 @@ import java.util.Locale
 
 @Composable
 fun LineChart(pts: List<Pt>, from: Long, to: Long, marker: Long?, color: Color, modifier: Modifier) {
+    val grid = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.15f)
     Canvas(modifier) {
         if (pts.isEmpty()) return@Canvas
         var mn = pts.minOf { it.v }; var mx = pts.maxOf { it.v }
@@ -28,7 +29,7 @@ fun LineChart(pts: List<Pt>, from: Long, to: Long, marker: Long?, color: Color, 
         val w = size.width; val h = size.height
         for (i in 0..4) {
             val y = h * i / 4f
-            drawLine(Color(0x22000000), Offset(0f, y), Offset(w, y))
+            drawLine(grid, Offset(0f, y), Offset(w, y))
         }
         fun x(t: Long) = ((t - from).toFloat() / (to - from).coerceAtLeast(1)) * w
         fun y(v: Double) = (h - ((v - mn) / (mx - mn) * h)).toFloat()
