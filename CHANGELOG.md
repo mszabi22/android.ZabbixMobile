@@ -7,7 +7,7 @@ Minden kiadásnál a `VERSION` fájlt, ezt a naplót és a Release címkéjét (
 
 ### Hozzáadva
 - **Alkalmazás frissítése** a Beállításokban: a GitHub legfrissebb Release-ét keresi, megmutatja a kiadás leírását, letölti az APK-t, ellenőrzi a `SHA256SUMS.txt` összeggel, majd az Android telepítőjének adja át, ami a telepített verziót cseréli le (a szerverek és a beállítások megmaradnak). Az app csak akkor csatlakozik a GitHubhoz, ha te indítod. Ha az új APK aláírása eltér a telepítettétől, az app tiszta telepítésre vezet végig (az APK-t a Letöltések mappába menti). A telepítés után a figyelés magától újraindul.
-- **Automatikus kiadás GitHub Actions-szel** (`build.yml`, a Kolibri-Radio működő mintáját követve): minden push és pull request után ellenőrző build, Release közzétételekor pedig az APK `ZabbixMobile-<verzió>.apk` néven és a `SHA256SUMS.txt` felkerül a kiadásra. A verzió a `VERSION` fájlból jön; a munkafolyamat figyelmeztet, ha a címke vagy a `CHANGELOG.md` nincs összhangban vele.
+- **Automatikus kiadás GitHub Actions-szel** (`build.yml`: minden push és pull request után ellenőrző build, Release közzétételekor pedig az APK `ZabbixMobile-<verzió>.apk` néven és a `SHA256SUMS.txt` felkerül a kiadásra. A verzió a `VERSION` fájlból jön; a munkafolyamat figyelmeztet, ha a címke vagy a `CHANGELOG.md` nincs összhangban vele.
 - **Stabil projekt-kulcs** (`signing/zabbix.jks`, nem titkos, lásd `signing/README.md`): minden build ugyanazzal a kulccsal íródik alá, így az új verzió felülre telepíthető a régire.
 - `.gitignore` (build kimenetek, kulcstárak, IDE fájlok).
 - **Beállítások exportja és importja** fájlba (JSON). Az export jelszót nem tartalmaz, az import minden új szerver jelszavát újra bekéri (kapcsolatteszttel, ami kihagyható).
