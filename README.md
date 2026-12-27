@@ -308,4 +308,4 @@ A változások a [CHANGELOG.md](CHANGELOG.md) fájlban követhetők.
 
 ## Licenc
 
-MIT, lásd a [LICENSE](LICENSE) fájlt. Publikálás előtt írd be a saját neved a licencfájlba.
+MIT
