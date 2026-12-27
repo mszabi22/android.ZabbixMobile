@@ -5,6 +5,7 @@ import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import java.io.File
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -245,6 +246,53 @@ class MainVm(app: Application) : AndroidViewModel(app) {
 
     fun skipImport(n: ImportedServer) { pendingImport = pendingImport.filter { it !== n } }
 
+    var updateState by mutableStateOf<UpdateState>(UpdateState.Idle)
+
+    fun checkUpdate() {
+        updateState = UpdateState.Checking
+        viewModelScope.launch { updateState = Updater.check(getApplication()) }
+    }
+
+    fun dismissUpdate() { updateState = UpdateState.Idle }
+
+    /** Letöltés, ellenőrzés és átadás a rendszertelepítőnek (a telepített verziót cseréli le). */
+    fun startUpdate(info: ReleaseInfo) {
+        val app = getApplication<Application>()
+        if (!Updater.canInstall(app)) { updateState = UpdateState.NeedsPermission(info); return }
+        viewModelScope.launch {
+            updateState = UpdateState.Downloading(0)
+            try {
+                val apk = Updater.download(app, info) { p -> updateState = UpdateState.Downloading(p) }
+                if (Updater.signaturesMatch(app, apk) == false) {
+                    updateState = UpdateState.NeedsCleanInstall(info, apk)
+                } else {
+                    updateState = UpdateState.Installing
+                    Updater.install(app, apk)
+                }
+            } catch (e: Exception) {
+                updateState = UpdateState.Error("A frissítés nem sikerült: ${e.message ?: e.javaClass.simpleName}")
+            }
+        }
+    }
+
+    /** Eltérő aláírásnál: az APK mentése a Letöltések mappába, majd az app eltávolítása. */
+    fun cleanInstall(apk: File) {
+        viewModelScope.launch {
+            val app = getApplication<Application>()
+            try {
+                val name = withContext(Dispatchers.IO) {
+                    Updater.saveToDownloads(app, apk.name, "application/vnd.android.package-archive") { out ->
+                        apk.inputStream().use { it.copyTo(out) }
+                    }
+                }
+                updateState = UpdateState.Error("Az APK a Letöltések mappába került ($name). Az eltávolítás után onnan telepítheted.")
+                Updater.uninstallSelf(app)
+            } catch (e: Exception) {
+                updateState = UpdateState.Error("Nem sikerült elmenteni a Letöltések mappába: ${e.message ?: e.javaClass.simpleName}")
+            }
+        }
+    }
+
     fun setTheme(mode: Int) { themeMode = mode; prefs.theme = mode }
 
     /** Szerver aktív/inaktív állapota: az inaktívat az app nem kérdezi le, és nem is értesít róla. */
@@ -329,6 +377,7 @@ fun App(vm: MainVm = viewModel()) {
         Box(Modifier.padding(pad).fillMaxSize()) {
             when (tab) { 0 -> ProblemsScreen(vm); 1 -> TriggersScreen(vm); 2 -> ServersScreen(vm); else -> key(vm.settingsRev) { SettingsScreen(vm) } }
             TransferDialogs(vm)
+            UpdateDialog(vm)
         }
     }
 }
@@ -618,6 +667,13 @@ fun SettingsScreen(vm: MainVm) {
             "Importáláskor minden új szerver jelszavát újra meg kell adni. A fájlt kezeld bizalmasan.",
             style = MaterialTheme.typography.bodySmall)
         HorizontalDivider(Modifier.padding(vertical = 8.dp))
+        Text("Telepített verzió: ${Updater.installedVersion(LocalContext.current)}", style = MaterialTheme.typography.bodySmall)
+        OutlinedButton({ vm.checkUpdate() }) {
+            Icon(Icons.Default.Refresh, null)
+            Spacer(Modifier.width(8.dp))
+            Text("Alkalmazás frissítése")
+        }
+        Spacer(Modifier.height(4.dp))
         OutlinedButton({ showAbout = true }) {
             Icon(Icons.Default.Info, null)
             Spacer(Modifier.width(8.dp))
@@ -674,7 +730,7 @@ fun AboutDialog(onClose: () -> Unit) {
                 Text("Verzió: $ver", style = MaterialTheme.typography.bodyMedium)
                 Text("Egyszerű, gyors Android kliens a Zabbixhoz: több szerver problémái és triggerei egy helyen, " +
                     "grafikonok, nyugtázás, lezárás, elnémítás és háttérértesítések. Nincs telemetria, reklám és " +
-                    "Google-szolgáltatás: az app kizárólag az általad megadott Zabbix szerverekkel kommunikál.",
+                    "Google-szolgáltatás: az app az általad megadott Zabbix szerverekkel kommunikál, a GitHubhoz csak akkor csatlakozik, ha te indítod a frissítés-keresést.",
                     style = MaterialTheme.typography.bodySmall)
                 Text("Készítette: mszabi22", style = MaterialTheme.typography.bodySmall)
                 Text("Licenc: MIT", style = MaterialTheme.typography.bodySmall)

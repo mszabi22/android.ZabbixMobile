@@ -3,6 +3,13 @@ plugins {
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+// A verzió egyetlen forrása a repó gyökerében lévő VERSION fájl (pl. 1.11 vagy 1.11.2).
+// A versionCode ebből számolódik: 1.11 -> 11100, 1.11.2 -> 11102.
+val appVersion: String = rootProject.file("VERSION").readText().trim()
+    .also { require(Regex("""\d+\.\d+(\.\d+)?""").matches(it)) { "A VERSION fájl formátuma 1.2 vagy 1.2.3 legyen, ez: '$it'" } }
+val appVersionCode: Int = appVersion.split(".").map { it.toInt() }
+    .let { p -> p[0] * 10000 + p.getOrElse(1) { 0 } * 100 + p.getOrElse(2) { 0 } }
+
 android {
     namespace = "hu.sleepy.zbxmobile"
     compileSdk = 35
@@ -10,10 +17,41 @@ android {
         applicationId = "hu.sleepy.zbxmobile"
         minSdk = 26
         targetSdk = 35
-        versionCode = 14
-        versionName = "1.4"
+        versionCode = appVersionCode
+        versionName = appVersion
     }
-    buildTypes { release { isMinifyEnabled = false } }
+    // Saját kulcs a CI-ban / lokálisan környezeti változókból; hiányában a tárolóbeli projekt-kulcs.
+    signingConfigs {
+        // A debug build a tárolóban lévő stabil projekt-kulccsal íródik alá (signing/README.md), így a CI-ban
+        // minden build ugyanazzal a kulccsal készül, és az új verzió felülre telepíthető a régire.
+        getByName("debug") {
+            val projectKey = rootProject.file("signing/zabbix.jks")
+            if (projectKey.exists()) {
+                storeFile = projectKey
+                storePassword = "zabbix"
+                keyAlias = "zabbix"
+                keyPassword = "zabbix"
+            }
+        }
+        create("release") {
+            val ks = System.getenv("ZBX_KEYSTORE")
+            if (ks != null) {
+                storeFile = file(ks)
+                storePassword = System.getenv("ZBX_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("ZBX_KEY_ALIAS")
+                keyPassword = System.getenv("ZBX_KEY_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            signingConfig = if (System.getenv("ZBX_KEYSTORE") != null)
+                signingConfigs.getByName("release") else signingConfigs.getByName("debug")
+        }
+    }
+
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }

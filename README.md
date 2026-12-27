@@ -10,6 +10,7 @@ Kotlin + Jetpack Compose (Material 3), `minSdk 26` (Android 8.0), `targetSdk 35`
 - [Képernyők és kezelés](#képernyők-és-kezelés)
 - [Követelmények](#követelmények)
 - [Fordítás és telepítés](#fordítás-és-telepítés)
+- [Kiadás készítése (GitHub Actions)](#kiadás-készítése-github-actions)
 - [Első használat](#első-használat)
 - [E-mail értesítés küldése](#e-mail-értesítés-küldése)
 - [Mely problémák látszanak?](#mely-problémák-látszanak)
@@ -18,6 +19,7 @@ Kotlin + Jetpack Compose (Material 3), `minSdk 26` (Android 8.0), `targetSdk 35`
 - [Projektfelépítés](#projektfelépítés)
 - [Ismert korlátok](#ismert-korlátok)
 - [Hibaelhárítás](#hibaelhárítás)
+- [Változásnapló](#változásnapló)
 - [Licenc](#licenc)
 
 ## Funkciók
@@ -30,6 +32,7 @@ Kotlin + Jetpack Compose (Material 3), `minSdk 26` (Android 8.0), `targetSdk 35`
 - **HTTP VPN-en belül**: ha a szerver címe `http://`-vel kezdődik, az app csak akkor csatlakozik, ha a telefonon aktív a VPN, és a szerver címe a VPN útvonalai között szerepel. Ezt a Beállítások → *HTTP engedélyezése VPN-en belül* kapcsolóval lehet tiltani.
 - **Beállítások exportja és importja** fájlba (JSON): a beállítások és a szerverlista (név, cím, felhasználónév, szín, aktív állapot) kerül bele, **jelszó nem**. Importáláskor az app minden új szerver jelszavát újra bekéri, és mentés előtt ki is próbálja a kapcsolatot (ellenőrzés nélkül is menthető, pl. ha éppen nincs VPN). A fájlban szereplő, már felvett szerverek kimaradnak.
 - **Témaválasztás**: Rendszer, Világos vagy Sötét. A sötét téma alapszíne a `#2c3d57`.
+- **Alkalmazás frissítése** a Beállításokban: a GitHub legfrissebb kiadását keresi, letölti és ellenőrzi az APK-t (`SHA256SUMS.txt`), majd az Android telepítője a telepített verziót cseréli le. Az app csak akkor csatlakozik a GitHubhoz, ha te indítod.
 - **Névjegy** a Beállítások alján: verzió, licenc, link a GitHub-oldalra és a hibabejelentéshez.
 - **Probléma lezárása** (kézi megoldottnak jelölés, megjegyzéssel vagy anélkül) azoknál a problémáknál, ahol a trigger ezt engedélyezi.
 - **Elnémítás** 1, 4, 24 órára vagy 14 napra: a probléma a Zabbix saját elnyomását használja, ezért a szerveren is elnyomottá válik, majd a határidő után magától visszatér (és újra értesít).
@@ -48,7 +51,7 @@ Kotlin + Jetpack Compose (Material 3), `minSdk 26` (Android 8.0), `targetSdk 35`
 | **Problémák** | Aktív, nyugtázatlan problémák. Koppintás: grafikon. Balra húzás: nyugtázás megjegyzés nélkül. Jobbra húzás: e-mail küldése. A kártyán külön gomb a megjegyzéses nyugtázáshoz, és ha a trigger engedi, a **Lezárás** gomb. |
 | **Triggerek** | Az összes engedélyezett trigger, keresés, szűrők és csoportosítás. Koppintás: grafikon. |
 | **Szerverek** | Szerverek hozzáadása és törlése. A színes körre koppintva a szerver színe váltható. |
-| **Beállítások** | Értesítések be/ki, 0–24 vagy munkaidő (óra:perc pontossággal), minimum súlyosság, lekérdezési időköz, az e-mail küldés módja (alapból a Zabbix szerveren át). Megjelenés (téma), HTTP engedélyezése VPN-en belül, Névjegy. Beállítások exportja/importja. |
+| **Beállítások** | Értesítések be/ki, 0–24 vagy munkaidő (óra:perc pontossággal), minimum súlyosság, lekérdezési időköz, az e-mail küldés módja (alapból a Zabbix szerveren át). Megjelenés (téma), HTTP engedélyezése VPN-en belül, Névjegy. Beállítások exportja/importja. Alkalmazás frissítése. |
 
 ## Követelmények
 
@@ -98,6 +101,29 @@ gradle wrapper --gradle-version 8.9
 Telepítés eszközre: `adb install -r app/build/outputs/apk/debug/app-debug.apk`.
 
 Ha a `gradle wrapper` parancsot lefuttattad, érdemes a keletkezett `gradlew`, `gradlew.bat` és `gradle/wrapper/gradle-wrapper.jar` fájlokat is commitolni.
+
+## Kiadás készítése (GitHub Actions)
+
+A `.github/workflows/build.yml` minden push és pull request után megépíti az APK-t (ellenőrzésképp), új GitHub-kiadás (Release) közzétételekor pedig csatolja is a kiadáshoz. A fájlnevek követik a `VERSION` fájlban lévő verziót:
+
+- `ZabbixMobile-1.11.apk`
+- `SHA256SUMS.txt` (ellenőrző összeg: `sha256sum -c SHA256SUMS.txt`)
+
+**Menete**
+
+1. Emeld a repó gyökerében lévő `VERSION` fájlt (pl. `1.11`), és a `CHANGELOG.md`-ben vezess új `## [1.11] - dátum` bejegyzést. Commitold és told fel.
+2. GitHub → **Releases** → **Draft a new release**: új címke (tag) `v1.11` alakban, vagyis `v` + a `VERSION` tartalma, címmel és leírással (ez a leírás jelenik meg az app frissítés-ablakában is), majd **Publish release**.
+3. Az **Actions** fülön lefut a *Build* munkafolyamat, és pár perc múlva az APK és a `SHA256SUMS.txt` ott van a kiadásnál. A munkafolyamat figyelmeztet, ha a címke nem egyezik a `VERSION` fájllal, vagy a `CHANGELOG.md`-ben nincs bejegyzés a verzióhoz; a fájlnevek mindig a `VERSION` szerint készülnek.
+
+A verzió egyetlen forrása a `VERSION` fájl: ebből lesz a `versionName`, a fájlnevek és a Névjegy ablakban látható verzió. A `versionCode` a verzióból számolódik (1.11 → 11100, 1.11.2 → 11102), így az újabb verzió mindig újabbnak számít az Androidnak.
+
+Az alkalmazás csak Androidra készül, ezért kiadásonként egyetlen APK keletkezik.
+
+### Aláírás és önfrissítés
+
+Az APK a tárolóban lévő, **nem titkos projekt-kulccsal** (`signing/zabbix.jks`, lásd `signing/README.md`) íródik alá. Emiatt minden build ugyanazzal a kulccsal készül, és az új verzió az alkalmazás **Beállítások → Alkalmazás frissítése** funkciójával a telepített verzió fölé települ, a szerverek és a beállítások megmaradnak.
+
+Ha korábban más kulccsal (például saját gépen fordított APK-val) telepítettél, az Android egyszer nem engedi a felülre telepítést: ilyenkor az app tiszta telepítésre vezet végig, előtte érdemes exportálni a beállításokat.
 
 ## Első használat
 
@@ -199,7 +225,8 @@ A lista és az értesítések ugyanazt a szűrést használják, szerverenként 
 - A szerver adatai és jelszavai az `EncryptedSharedPreferences`-ben vannak (AES-256-GCM / AES-256-SIV, Android Keystore). A biztonsági mentés ki van kapcsolva (`allowBackup=false`).
 - Az app alapból HTTPS-t használ. Sima HTTP csak aktív VPN-en belül működik: az app ellenőrzi, hogy van-e VPN, és hogy a szerver címe a VPN útvonalai közé esik-e (a bejelentkezési adatok így is az alagútban titkosítva utaznak). A HTTP és HTTPS közötti átirányítást az app nem követi. A funkció a Beállításokban kikapcsolható.
 - A Zabbix szkriptmódban a címzett címét az app és a Zabbix reguláris kifejezése is ellenőrzi, hogy parancs ne kerülhessen a szerveren futó szkriptbe.
-- Ne commitolj a tárolóba hitelesítő adatot, `local.properties` fájlt vagy kulcstárat (a `.gitignore` ezeket kizárja).
+- Az *Alkalmazás frissítése* csak kézi indításra csatlakozik a github.com-hoz (HTTPS). A letöltött APK-t a kiadás `SHA256SUMS.txt` fájlával ellenőrzi, a telepítést az Android végzi, ami csak azonos kulccsal aláírt csomagot enged felülre. A projekt aláíró kulcsa nyilvános (`signing/README.md`), ezért csak olyan APK-t telepíts, ami a saját tárolódból, a Release oldalról származik, és az összeg stimmel.
+- Ne commitolj a tárolóba hitelesítő adatot, `local.properties` fájlt vagy saját kulcstárat (a `.gitignore` ezeket kizárja; az egyetlen kivétel a nem titkos `signing/zabbix.jks` projekt-kulcs).
 - Az app saját (self-signed) tanúsítványt nem fogad el, érvényes tanúsítvány kell.
 
 ## Hogyan működik?
@@ -217,8 +244,10 @@ A lista és az értesítések ugyanazt a szűrést használják, szerverenként 
 
 ```
 .
+├── .github/workflows/
+│   └── build.yml             # build push/PR után; Release-nél APK + SHA256SUMS.txt csatolása
 ├── app/
-│   ├── build.gradle.kts
+│   ├── build.gradle.kts      # verzió a VERSION fájlból, aláírás
 │   └── src/main/
 │       ├── AndroidManifest.xml
 │       ├── java/hu/sleepy/zbxmobile/
@@ -228,8 +257,17 @@ A lista és az értesítések ugyanazt a szűrést használják, szerverenként 
 │       │   ├── Mail.kt           # e-mail ablak, SMTP küldés
 │       │   ├── ZabbixApi.kt      # Zabbix JSON-RPC kliens
 │       │   ├── Models.kt         # adatosztályok, titkosított tárolók, beállítások
-│       │   └── Monitor.kt        # háttérszolgáltatás, értesítések, boot receiver
-│       └── res/                  # téma, adaptív ikon
+│       │   ├── Monitor.kt        # háttérszolgáltatás, értesítések, boot receiver
+│       │   ├── Transfer.kt       # beállítások export/import (jelszó nélkül)
+│       │   ├── Updater.kt        # önfrissítés a GitHub kiadásaiból
+│       │   ├── UpdateUi.kt       # a frissítés párbeszédablakai
+│       │   ├── Net.kt            # VPN-érzékelés a sima HTTP engedélyezéséhez
+│       │   ├── Theme.kt          # világos/sötét téma (#2c3d57)
+│       │   └── ZbxApp.kt         # Application osztály
+│       └── res/                  # téma, adaptív ikon, FileProvider útvonal
+├── CHANGELOG.md
+├── signing/                  # nem titkos projekt-kulcs az egységes aláíráshoz
+├── VERSION                   # az aktuális verzió egyetlen forrása
 ├── build.gradle.kts
 ├── settings.gradle.kts
 ├── gradle.properties
