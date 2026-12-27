@@ -3,7 +3,7 @@
 A formátum a [Keep a Changelog](https://keepachangelog.com/hu/1.1.0/) ajánlást követi, a verziózás a [SemVer](https://semver.org/lang/hu/) szerint történik.
 Minden kiadásnál a `VERSION` fájlt, ezt a naplót és a Release címkéjét (`v<VERSION>`) együtt kell frissíteni.
 
-## [1.11] - 2026-12-27
+## [1.5] - 2026-12-27
 
 ### Hozzáadva
 - **Alkalmazás frissítése** a Beállításokban: a GitHub legfrissebb Release-ét keresi, megmutatja a kiadás leírását, letölti az APK-t, ellenőrzi a `SHA256SUMS.txt` összeggel, majd az Android telepítőjének adja át, ami a telepített verziót cseréli le (a szerverek és a beállítások megmaradnak). Az app csak akkor csatlakozik a GitHubhoz, ha te indítod. Ha az új APK aláírása eltér a telepítettétől, az app tiszta telepítésre vezet végig (az APK-t a Letöltések mappába menti). A telepítés után a figyelés magától újraindul.
@@ -20,15 +20,6 @@ Minden kiadásnál a `VERSION` fájlt, ezt a naplót és a Release címkéjét (
 - **„Szerver nem elérhető" értesítés**: 3 egymást követő sikertelen lekérdezés után az app jelzi az okot (időtúllépés, hostnév, TLS, hitelesítés), és az értesítés eltűnik, amint a szerver újra válaszol. Ha a telefonnak nincs hálózata, nem jelez. Új jogosultság: `ACCESS_NETWORK_STATE`.
 - A problémakártyán és a Triggerek fülön **megjelenik az eltelt idő** („2 órája", „3 napja") a pontos időpont mellett.
 - Ez a változásnapló.
-
-### Módosítva
-- A Gradle aláírási beállítása a Kolibri-Radio mintáját követi (`ZBX_KEYSTORE*` környezeti változókkal saját release kulcs is megadható).
-- A verzió egyetlen forrása a `VERSION` fájl: ebből veszi a `versionName`-et a build, a kiadási APK fájlneve és a Névjegy ablak. A `versionCode` a verzióból számolódik (1.10 → 11000, 1.11 → 11100), korábban kézzel vezetett szám volt.
-- A manifestben a `usesCleartextTraffic` értéke `true` lett, a sima HTTP-t az alkalmazás kódja korlátozza (csak VPN-en belül).
-- Új, egységes színséma a világos témához is, a `#2c3d57` alapszínből származtatva.
-- Az **e-mail küldés alapértelmezett módja** mostantól a Zabbix szerveren át történő küldés (globális szkript, pl. a szerver postfixével). Az SMTP az appból tartalék mód maradt. Az érthetőbb hibaüzenetek mellett az app ellenőrzi a szkript hatókörét is, a README lépésről lépésre leírja a szerveroldali beállítást.
-- Az **alkalmazásazonosító** `hu.sleepy.zbxmobile` lett. Az Android ezt új alkalmazásnak tekinti: a régi azonosítójú változat mellett külön települ, a mentett szerverek nem kerülnek át, a régit kézzel kell törölni.
-- A szerver felvételénél a hostnév mező példája `zabbix.pelda.hu`.
 
 ### Javítva
 - Sötét témában a problémák és triggerek kártyáinak háttere olvashatatlan volt (világos háttér világos betűkkel). A háttér most a téma felületszínéből árnyalódik a súlyosság színével, a gombok és a feliratok kontrasztja jó.
